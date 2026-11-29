@@ -366,11 +366,12 @@
   /* ==========================================================================
      CALL (demo: real microphone, simulated listener)
      ========================================================================== */
-  const C = { t0: 0, timer: null, raf: null, stream: null, ac: null, muted: false };
-  function endCallMedia() { clearInterval(C.timer); cancelAnimationFrame(C.raf); if (C.stream) C.stream.getTracks().forEach(t => t.stop()); C.stream = null; if (C.ac) { C.ac.close(); C.ac = null; } }
+  const C = { t0: 0, timer: null, wait: null, raf: null, stream: null, ac: null, muted: false, id: 0 };
+  // C.id++ invalidates a start() still waiting on mic permission, so a late stream is closed instead of left open
+  function endCallMedia() { C.id++; clearTimeout(C.wait); clearInterval(C.timer); cancelAnimationFrame(C.raf); if (C.stream) C.stream.getTracks().forEach(t => t.stop()); C.stream = null; if (C.ac) { C.ac.close(); C.ac = null; } }
   function renderCall() {
     const bk = store.get('booking'); if (!bk) { nav('#/phong-cho'); return; }
-    const l = L.find(x => x.id === bk.lid), root = $('#callRoot'); C.muted = false;
+    const l = L.find(x => x.id === bk.lid), root = $('#callRoot'); C.muted = false; C.t0 = 0;
     root.innerHTML = `<div class="badges"><span class="chip">Không ghi âm</span><span class="chip" id="net"><span class="live" style="background:var(--ok);box-shadow:0 0 0 4px rgba(155,227,184,.18)"></span>Kết nối tốt</span></div>
       <div class="ava" aria-hidden="true"><div class="r r1"></div><div class="r r2"></div><div class="r r3"></div><div class="core">${l.name.split(' ').pop()[0]}</div></div>
       <div class="nm">${esc(l.name)}</div><div class="meta">giọng ${esc(PROV[l.prov].n)} · năm ${l.year}</div>
@@ -380,10 +381,10 @@
       <div class="ctrl"><button class="cb" id="cMute" aria-pressed="false"><span class="o">${ICON.mic}</span><span class="lb2">Tắt tiếng</span></button><button class="cb" id="cVol" aria-expanded="false"><span class="o">${ICON.vol}</span>Âm lượng</button><button class="cb end" id="cEnd"><span class="o">${ICON.end}Kết thúc</span></button><div class="vol" id="volBox" hidden><input type="range" min="0" max="100" value="80" aria-label="Âm lượng"></div></div>`;
     const rings = $$('.ava .r', root), spk = $('#spk');
     const start = async () => {
-      let an = null, buf;
-      try { C.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); C.ac = new (window.AudioContext || window.webkitAudioContext)(); an = C.ac.createAnalyser(); an.fftSize = 256; C.ac.createMediaStreamSource(C.stream).connect(an); buf = new Uint8Array(an.fftSize); }
-      catch (e) { toast('Chưa dùng được micro – bạn vẫn có thể nghe. Hãy cho phép micro để nói.'); }
-      setTimeout(() => {
+      let an = null, buf; const id = C.id;
+      try { const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); if (id !== C.id) { s.getTracks().forEach(t => t.stop()); return; } C.stream = s; C.ac = new (window.AudioContext || window.webkitAudioContext)(); an = C.ac.createAnalyser(); an.fftSize = 256; C.ac.createMediaStreamSource(C.stream).connect(an); buf = new Uint8Array(an.fftSize); }
+      catch (e) { if (id !== C.id) return; toast('Chưa dùng được micro – bạn vẫn có thể nghe. Hãy cho phép micro để nói.'); }
+      C.wait = setTimeout(() => {
         C.t0 = Date.now(); spk.textContent = `${l.name} đang nghe bạn`;
         C.timer = setInterval(() => { const s = Math.floor((Date.now() - C.t0) / 1000); $('#clk').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); if (s === 18 * 60) toast('Còn khoảng 2 phút – bạn có thể hẹn lần sau.'); }, 500);
         let quiet = 0;
@@ -402,7 +403,7 @@
     $('#cMute').addEventListener('click', e => { C.muted = !C.muted; const b = e.currentTarget; b.setAttribute('aria-pressed', C.muted); b.querySelector('.o').innerHTML = C.muted ? ICON.micoff : ICON.mic; b.querySelector('.lb2').textContent = C.muted ? 'Bật tiếng' : 'Tắt tiếng'; if (C.stream) C.stream.getAudioTracks().forEach(t => t.enabled = !C.muted); toast(C.muted ? 'Đã tắt micro' : 'Đã bật micro'); });
     $('#cVol').addEventListener('click', e => { const v = $('#volBox'); v.hidden = !v.hidden; e.currentTarget.setAttribute('aria-expanded', !v.hidden); });
     $('#volBox input').addEventListener('input', e => audio.volume = e.target.value / 100);
-    $('#cEnd').addEventListener('click', () => modal(`<h3 id="modalTitle">Kết thúc cuộc trò chuyện?</h3><p>Bạn có thể hẹn lại ${esc(l.name)} bất cứ tối nào.</p><div class="m-acts"><button class="btn btn-g" data-close>Nói tiếp</button><button class="btn btn-a" id="okEnd" style="background:var(--end);color:#fff;box-shadow:none">Kết thúc</button></div>`, c => $('#okEnd', c).addEventListener('click', () => { const dur = Math.floor((Date.now() - C.t0) / 1000); store.set('lastCall', { lid: l.id, prov: bk.prov, dur }); store.del('booking'); endCallMedia(); closeModal(); nav('#/xong'); })));
+    $('#cEnd').addEventListener('click', () => modal(`<h3 id="modalTitle">Kết thúc cuộc trò chuyện?</h3><p>Bạn có thể hẹn lại ${esc(l.name)} bất cứ tối nào.</p><div class="m-acts"><button class="btn btn-g" data-close>Nói tiếp</button><button class="btn btn-a" id="okEnd" style="background:var(--end);color:#fff;box-shadow:none">Kết thúc</button></div>`, c => $('#okEnd', c).addEventListener('click', () => { const dur = C.t0 ? Math.floor((Date.now() - C.t0) / 1000) : 0; store.set('lastCall', { lid: l.id, prov: bk.prov, dur }); store.del('booking'); endCallMedia(); closeModal(); nav('#/xong'); })));
     $('#help').addEventListener('click', () => modal(`<p class="eyebrow" style="color:var(--red)">Cần giúp ngay</p><h3 id="modalTitle">Bạn không phải ở một mình với chuyện này.</h3>
       <a class="btn btn-a" href="tel:115" style="width:100%;margin-top:6px;background:var(--end);color:#fff;box-shadow:none">Gọi cấp cứu 115</a>
       <button class="btn btn-g" id="sup" style="width:100%;margin-top:10px">Nối với giám sát viên ca trực</button>
