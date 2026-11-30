@@ -353,6 +353,12 @@ button.vc:hover{border-color:var(--line-2);transform:translateY(-2px)}
 .lp .row2 input{height:44px;border-radius:12px;border:1px solid var(--line-2);background:rgba(255,255,255,.06);padding:0 14px;font-size:15px;color:inherit;width:200px;text-transform:uppercase}
 .lp .li .chip{white-space:nowrap}
 .cell.off{border-style:dashed;color:#6c76a8}
+/* trang giám sát */
+.sup-al{padding:18px 20px;margin-bottom:12px;border-color:rgba(255,156,138,.45)}
+.sup-al.done{border-color:var(--line);opacity:.8}
+.risk{font-size:16px;color:var(--ink);margin:10px 0;line-height:1.5}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;font-size:13.5px;margin:0}
+.kv dt{color:var(--ink-3)} .kv dd{margin:0;color:var(--ink-2);overflow-wrap:anywhere}
 @media (min-width:861px){.lp .gr{grid-template-columns:minmax(150px,1fr) repeat(6,minmax(64px,1fr))}}
 .field input:focus{border-color:var(--amb-line);box-shadow:0 0 0 4px rgba(248,184,102,.1)}
 .field small{display:block;margin-top:6px;font-size:12.5px;color:var(--ink-3)}

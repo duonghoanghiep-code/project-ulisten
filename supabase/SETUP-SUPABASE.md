@@ -47,7 +47,9 @@ update profiles set role = 'supervisor'
 
 `province` dùng mã tỉnh mới (danh sách trong README). `gender`: `'f'` hoặc `'m'`.
 
-Cách nhanh hơn: [`add-listener.sql`](add-listener.sql) làm cả ba việc (gán vai trò, tạo hồ sơ, mở lịch 7 tối tới từ 20:00 đến 22:30 theo giờ Việt Nam). Sửa email và thông tin rồi chạy. Khi người lắng nghe đã có trang riêng, họ sẽ tự mở lịch.
+Giám sát viên: [`add-supervisor.sql`](add-supervisor.sql). Sau khi đăng nhập, nút đầu trang đổi thành **Giám sát** (trang `#/giam-sat`): vào ca, xem cảnh báo an toàn, vào nghe và tiếp quản cuộc gọi.
+
+Cách nhanh hơn cho người lắng nghe: [`add-listener.sql`](add-listener.sql) làm cả ba việc (gán vai trò, tạo hồ sơ, mở lịch 7 tối tới từ 20:00 đến 22:30 theo giờ Việt Nam). Sửa email và thông tin rồi chạy. Khi người lắng nghe đã có trang riêng, họ sẽ tự mở lịch.
 
 ## Có gì trong cơ sở dữ liệu
 
