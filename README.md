@@ -51,7 +51,7 @@ Tên file ghi âm đang chờ sẵn: `audio/ha-tinh.mp3`, `audio/tp-hcm.mp3`. Ch
 
 ## Giới hạn của bản demo — đọc trước khi trình bày
 
-1. **Cuộc gọi chưa nối hai người thật.** Micro của người dùng hoạt động thật, nhưng phía người lắng nghe đang được mô phỏng. Muốn gọi thật cần một dịch vụ gọi qua trình duyệt (WebRTC), ví dụ LiveKit, Daily hoặc Agora; các dịch vụ này đều có gói miễn phí cho lượng dùng nhỏ. Chỗ cần cắm vào là hàm `renderCall()` trong `js/app.js`.
+1. **Cuộc gọi:** khi đã nối Supabase, sinh viên và người lắng nghe nói chuyện thật, âm thanh đi thẳng giữa hai trình duyệt (WebRTC), không qua máy chủ và không ghi âm. Một số mạng chặn (một số mạng di động, Wi-Fi công ty) cần thêm máy chủ TURN trong `ICE_SERVERS` ở `data.js`. Chưa nối Supabase thì phía bên kia vẫn được mô phỏng.
 2. **Lịch hẹn chỉ lưu trên trình duyệt của người dùng** (localStorage), chưa có máy chủ. Người lắng nghe và giám sát viên chưa nhìn thấy lịch hẹn. Bản thật cần cơ sở dữ liệu (ví dụ Supabase hoặc Firebase) và một cổng riêng cho người lắng nghe, giám sát viên và chuyên gia đối tác.
 3. **Thông báo nhắc giờ** chỉ hiện khi tab còn mở. Muốn nhắc cả khi đã đóng tab thì cần Web Push và máy chủ.
 4. **Tên người lắng nghe, số người đang trực, khung giờ** đều là dữ liệu minh hoạ.

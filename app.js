@@ -296,8 +296,9 @@
   async function syncBooking() {
     const before = JSON.stringify(store.get('booking'));
     if (!me) store.del('booking'); else {
+      // in_call: người lắng nghe đã gọi trước, sinh viên vẫn phải vào được
       const { data, error } = await sb.from('bookings').select('id, call_code, listener_id, nickname, starts_at, minutes')
-        .eq('student_id', me.user.id).eq('status', 'booked').gte('starts_at', new Date(Date.now() - 20 * 60000).toISOString())
+        .eq('student_id', me.user.id).in('status', ['booked', 'in_call']).gte('starts_at', new Date(Date.now() - 20 * 60000).toISOString())
         .order('starts_at').limit(1).maybeSingle();
       if (error) return; // giữ bản trên máy nếu mất mạng
       if (!data) store.del('booking'); else {
@@ -305,8 +306,8 @@
         store.set('booking', { id: data.id, code: data.call_code, lid: data.listener_id, prov: L.find(x => x.id === data.listener_id)?.prov, slot: SLOTS.indexOf(hm), at: +at, nick: data.nickname, minutes: data.minutes });
       }
     }
-    // không vẽ lại khi đang trong cuộc gọi (sự kiện làm mới phiên đăng nhập chạy định kỳ)
-    if (JSON.stringify(store.get('booking')) !== before && route().view !== 'call') onRoute();
+    // chỉ phòng chờ hiển thị lịch hẹn; vẽ lại trang khác sẽ đóng hộp thoại đang mở (ví dụ báo cáo sau cuộc gọi)
+    if (JSON.stringify(store.get('booking')) !== before) { renderCta(); if (route().view === 'wait') onRoute(); }
   }
   async function loadMe(session) {
     me = session ? { user: session.user, profile: (await sb.from('profiles').select('role, nickname').eq('id', session.user.id).maybeSingle()).data } : null;
@@ -502,11 +503,60 @@
   }
 
   /* ==========================================================================
-     CALL (demo: real microphone, simulated listener)
+     CALL – có Supabase: âm thanh thật giữa hai trình duyệt (WebRTC). Bản demo: phía bên kia được mô phỏng.
      ========================================================================== */
-  const C = { t0: 0, timer: null, wait: null, raf: null, stream: null, ac: null, muted: false, id: 0 };
+  const C = { t0: 0, timer: null, wait: null, raf: null, stream: null, ac: null, muted: false, id: 0, pc: null, ch: null, remote: null, ran: null, vol: .8 };
   // C.id++ invalidates a start() still waiting on mic permission, so a late stream is closed instead of left open
-  function endCallMedia() { C.id++; clearTimeout(C.wait); clearInterval(C.timer); cancelAnimationFrame(C.raf); if (C.stream) C.stream.getTracks().forEach(t => t.stop()); C.stream = null; if (C.ac) { C.ac.close(); C.ac = null; } }
+  function endCallMedia() {
+    C.id++; clearTimeout(C.wait); clearInterval(C.timer); cancelAnimationFrame(C.raf);
+    if (C.stream) C.stream.getTracks().forEach(t => t.stop()); C.stream = null; if (C.ac) { C.ac.close(); C.ac = null; }
+    if (C.pc) { C.pc.close(); C.pc = null; } if (C.ch) { sb.removeChannel(C.ch); C.ch = null; }
+    if (C.remote) { C.remote.pause(); C.remote.srcObject = null; C.remote = null; } C.ran = null;
+  }
+
+  // Tín hiệu qua kênh Supabase Realtime riêng tư 'call:<id lịch hẹn>' (quyền trong supabase/realtime.sql).
+  // Người lắng nghe (caller) gửi offer; sinh viên trả lời. Ai vào trước cũng được: bên vào sau chào 'hello'.
+  async function startRtc(o, ui) {
+    // kênh riêng tư cần token đăng nhập; mở thẳng link cuộc gọi có thể chạy trước khi supabase-js tự gắn token
+    const id = C.id, { data: { session } } = await sb.auth.getSession(); if (id !== C.id) return;
+    if (session) await sb.realtime.setAuth(session.access_token);
+    const ch = sb.channel('call:' + o.bookingId, { config: { private: true, broadcast: { self: false } } });
+    let pc = null, queued = [];
+    const send = (event, payload = {}) => ch.send({ type: 'broadcast', event, payload });
+    const remote = C.remote = new Audio(); remote.autoplay = true; remote.volume = C.vol;
+    const flush = async () => { for (const c of queued.splice(0)) await pc.addIceCandidate(c).catch(() => {}); };
+    function newPc(clearQueue) {
+      if (pc) pc.close();
+      pc = C.pc = new RTCPeerConnection({ iceServers: window.ICE_SERVERS || [{ urls: 'stun:stun.l.google.com:19302' }] });
+      if (clearQueue) queued = [];
+      if (C.stream) C.stream.getTracks().forEach(t => pc.addTrack(t, C.stream)); else pc.addTransceiver('audio', { direction: 'recvonly' });
+      pc.onicecandidate = e => { if (e.candidate) send('ice', { c: e.candidate.toJSON() }); };
+      pc.ontrack = e => { remote.srcObject = e.streams[0] || new MediaStream([e.track]); remote.play().catch(() => {}); ui.remote(remote.srcObject); };
+      pc.onconnectionstatechange = () => {
+        if (id !== C.id) return; const s = pc.connectionState;
+        if (s === 'connected') ui.connected();
+        else if (s === 'disconnected') ui.status('Kết nối chập chờn…');
+        else if (s === 'failed') { ui.status('Mất kết nối – đang thử nối lại…'); if (o.caller) offer(); else send('hello'); }
+      };
+    }
+    async function offer() { newPc(true); await pc.setLocalDescription(await pc.createOffer()); send('offer', { sdp: pc.localDescription.toJSON() }); }
+    ch.on('broadcast', { event: 'hello' }, () => o.caller ? offer() : send('ready'))
+      .on('broadcast', { event: 'ready' }, () => { if (o.caller) offer(); })
+      .on('broadcast', { event: 'offer' }, async ({ payload }) => {
+        if (o.caller) return; newPc(false);
+        await pc.setRemoteDescription(payload.sdp); await flush();
+        await pc.setLocalDescription(await pc.createAnswer()); send('answer', { sdp: pc.localDescription.toJSON() });
+      })
+      .on('broadcast', { event: 'answer' }, async ({ payload }) => { if (!o.caller || !pc || pc.signalingState !== 'have-local-offer') return; await pc.setRemoteDescription(payload.sdp); await flush(); })
+      .on('broadcast', { event: 'ice' }, ({ payload }) => { if (pc && pc.remoteDescription) pc.addIceCandidate(payload.c).catch(() => {}); else queued.push(payload.c); })
+      .on('broadcast', { event: 'bye' }, () => { if (id === C.id) ui.ended(); })
+      .subscribe(s => {
+        if (id !== C.id) return;
+        if (s === 'SUBSCRIBED') send('hello');
+        else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT') ui.status('Chưa nối được kênh cuộc gọi. Tải lại trang để thử lại.');
+      });
+    C.ch = ch; C.bye = () => send('bye');
+  }
   // Màn hình cuộc gọi dùng chung cho sinh viên và người lắng nghe.
   // o: { name, initial, meta, minutes, note (HTML), help: { title, sub, on }, endText, onEnd(dur) }
   function drawCall(o) {
@@ -523,33 +573,45 @@
       let an = null, buf; const id = C.id;
       try { const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); if (id !== C.id) { s.getTracks().forEach(t => t.stop()); return; } C.stream = s; C.ac = new (window.AudioContext || window.webkitAudioContext)(); an = C.ac.createAnalyser(); an.fftSize = 256; C.ac.createMediaStreamSource(C.stream).connect(an); buf = new Uint8Array(an.fftSize); }
       catch (e) { if (id !== C.id) return; toast('Chưa dùng được micro – bạn vẫn có thể nghe. Hãy cho phép micro để nói.'); }
-      C.wait = setTimeout(() => {
-        C.t0 = Date.now(); spk.textContent = `${o.name} đang nghe bạn`;
+      const level = (a, b) => { a.getByteTimeDomainData(b); let s = 0; for (const v of b) s += (v - 128) ** 2; return Math.min(1, Math.sqrt(s / b.length) / 25); };
+      const rtc = !!(sb && o.bookingId); let rbuf = null, quiet = 0, status = '';
+      const beginClock = () => {
+        if (C.t0) return; C.t0 = Date.now(); status = '';
         C.timer = setInterval(() => { const s = Math.floor((Date.now() - C.t0) / 1000); $('#clk').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); if (s === ((o.minutes || 20) - 2) * 60) toast(o.twoMin); }, 500);
-        let quiet = 0;
-        const f = () => {
-          let lv = 0; if (an && !C.muted) { an.getByteTimeDomainData(buf); let s = 0; for (const v of buf) s += (v - 128) ** 2; lv = Math.min(1, Math.sqrt(s / buf.length) / 25); }
-          const t = performance.now() / 1000; let other = 0;
-          if (lv < .12) { quiet++; if (quiet > 90) other = Math.max(0, Math.sin(t * 2.1) * .5 + Math.sin(t * 5.3) * .25 + .2); } else quiet = 0;
-          const v = Math.max(lv, other * .6);
-          rings.forEach((r, i) => r.style.setProperty('--s', 1 + v * (0.06 + i * 0.03)));
-          spk.textContent = lv >= .12 ? 'Bạn đang nói…' : other > .3 ? `${o.name} đang nói…` : `${o.name} đang nghe bạn`;
-          C.raf = requestAnimationFrame(f);
-        }; f();
-      }, 1600);
+      };
+      const f = () => {
+        const lv = an && !C.muted ? level(an, buf) : 0; let other = 0;
+        if (rtc) { if (C.ran) other = level(C.ran, rbuf); }
+        else if (C.t0) { const t = performance.now() / 1000; if (lv < .12) { quiet++; if (quiet > 90) other = Math.max(0, Math.sin(t * 2.1) * .5 + Math.sin(t * 5.3) * .25 + .2) * .5; } else quiet = 0; }
+        rings.forEach((r, i) => r.style.setProperty('--s', 1 + Math.max(lv, other) * (0.06 + i * 0.03)));
+        spk.textContent = status || (!C.t0 ? spk.textContent : lv >= .12 ? 'Bạn đang nói…' : other > .1 ? `${o.name} đang nói…` : `${o.name} đang nghe bạn`);
+        C.raf = requestAnimationFrame(f);
+      };
+      if (!rtc) { C.wait = setTimeout(beginClock, 1600); f(); return; }
+      const net = t => { const n = $('#net'); if (n) n.lastChild.textContent = t; };
+      status = `Đang chờ ${o.name} vào cuộc gọi…`; net('Đang kết nối'); f();
+      startRtc(o, {
+        status: t => { status = t; net('Đang kết nối'); },
+        connected: () => { status = ''; net('Kết nối tốt'); beginClock(); },
+        remote: s => { if (!C.ac) C.ac = new (window.AudioContext || window.webkitAudioContext)(); C.ac.resume().catch(() => {}); C.ran = C.ac.createAnalyser(); C.ran.fftSize = 256; rbuf = new Uint8Array(C.ran.fftSize); C.ac.createMediaStreamSource(s).connect(C.ran); },
+        ended: () => { const dur = C.t0 ? Math.floor((Date.now() - C.t0) / 1000) : 0; endCallMedia(); closeModal(); toast(`${o.name} đã kết thúc cuộc gọi.`); o.onEnd(dur); },
+      });
     };
     start();
     $('#cMute').addEventListener('click', e => { C.muted = !C.muted; const b = e.currentTarget; b.setAttribute('aria-pressed', C.muted); b.querySelector('.o').innerHTML = C.muted ? ICON.micoff : ICON.mic; b.querySelector('.lb2').textContent = C.muted ? 'Bật tiếng' : 'Tắt tiếng'; if (C.stream) C.stream.getAudioTracks().forEach(t => t.enabled = !C.muted); toast(C.muted ? 'Đã tắt micro' : 'Đã bật micro'); });
     $('#cVol').addEventListener('click', e => { const v = $('#volBox'); v.hidden = !v.hidden; e.currentTarget.setAttribute('aria-expanded', !v.hidden); });
-    $('#volBox input').addEventListener('input', e => audio.volume = e.target.value / 100);
-    $('#cEnd').addEventListener('click', () => modal(`<h3 id="modalTitle">Kết thúc cuộc trò chuyện?</h3><p>${o.endText}</p><div class="m-acts"><button class="btn btn-g" data-close>Nói tiếp</button><button class="btn btn-a" id="okEnd" style="background:var(--end);color:#fff;box-shadow:none">Kết thúc</button></div>`, c => $('#okEnd', c).addEventListener('click', () => { const dur = C.t0 ? Math.floor((Date.now() - C.t0) / 1000) : 0; endCallMedia(); closeModal(); o.onEnd(dur); })));
+    $('#volBox input').addEventListener('input', e => { C.vol = e.target.value / 100; if (C.remote) C.remote.volume = C.vol; });
+    $('#cEnd').addEventListener('click', () => modal(`<h3 id="modalTitle">Kết thúc cuộc trò chuyện?</h3><p>${o.endText}</p><div class="m-acts"><button class="btn btn-g" data-close>Nói tiếp</button><button class="btn btn-a" id="okEnd" style="background:var(--end);color:#fff;box-shadow:none">Kết thúc</button></div>`, c => $('#okEnd', c).addEventListener('click', async () => {
+      const dur = C.t0 ? Math.floor((Date.now() - C.t0) / 1000) : 0;
+      if (C.ch && C.bye) await Promise.race([C.bye(), new Promise(r => setTimeout(r, 1500))]).catch(() => {}); // báo bên kia trước khi rời kênh
+      endCallMedia(); closeModal(); o.onEnd(dur); })));
     $('#help').addEventListener('click', o.help.on);
   }
   function renderCall(bid) {
     if (bid) { renderListenerCall(bid); return; }
     const bk = store.get('booking'); if (!bk) { nav('#/phong-cho'); return; }
     const l = L.find(x => x.id === bk.lid); if (!l) { nav('#/phong-cho'); return; }
-    drawCall({ name: l.name, initial: l.name.split(' ').pop()[0], meta: `giọng ${PROV[l.prov].n} · năm ${l.year}`, minutes: bk.minutes,
+    drawCall({ name: l.name, initial: l.name.split(' ').pop()[0], meta: `giọng ${PROV[l.prov].n} · năm ${l.year}`, minutes: bk.minutes, bookingId: bk.id, caller: false,
       twoMin: 'Còn khoảng 2 phút – bạn có thể hẹn lần sau.',
       note: `<div class="row">${ICON.shield}<div><b style="font-weight:400">Ca trực có giám sát</b><div style="font-size:13px;color:var(--ink-3)">Giám sát viên đang sẵn sàng</div></div></div><hr><p>Bạn có thể dừng bất cứ lúc nào. Không cần giải thích.</p><p>Cuộc gọi chỉ có giọng nói – không bật camera.</p>`,
       endText: `Bạn có thể hẹn lại ${esc(l.name)} bất cứ tối nào.`,
@@ -653,7 +715,7 @@
     if (error || !b || b.listener_id !== me?.user.id || !['booked', 'in_call'].includes(b.status)) { toast('Không mở được cuộc gọi này.'); nav('#/truc'); return; }
     if (b.status === 'booked') { const r = await sb.from('bookings').update({ status: 'in_call' }).eq('id', b.id); if (r.error) console.error(r.error); }
     let alerted = false;
-    drawCall({ name: b.nickname, initial: b.nickname[0], meta: `Call ID ${b.call_code} · ${b.minutes} phút`, minutes: b.minutes,
+    drawCall({ name: b.nickname, initial: b.nickname[0], meta: `Call ID ${b.call_code} · ${b.minutes} phút`, minutes: b.minutes, bookingId: b.id, caller: true,
       twoMin: 'Còn khoảng 2 phút – hãy nhẹ nhàng khép lại cuộc trò chuyện.',
       note: `<div class="row">${ICON.shield}<div><b style="font-weight:400">Bạn không xử lý một mình</b><div style="font-size:13px;color:var(--ink-3)">Thấy dấu hiệu đáng lo, bấm Cảnh báo an toàn</div></div></div><hr><p>Lắng nghe, không phán xét, không vội khuyên.</p><p>Không hẹn liên lạc riêng ngoài nền tảng.</p>`,
       endText: 'Sau khi kết thúc, bạn điền báo cáo ngắn về cuộc gọi.',

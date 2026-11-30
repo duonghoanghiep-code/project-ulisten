@@ -9,7 +9,8 @@ Supabase lo phần đăng nhập và cơ sở dữ liệu. Gói miễn phí đ�
 ## 2. Tạo bảng và quyền truy cập
 1. Trong dự án: **SQL Editor → New query**.
 2. Dán toàn bộ nội dung [`schema.sql`](schema.sql) → **Run**. Chạy lại lần nữa cũng không sao.
-3. Supabase có thể cảnh báo `busy_slots` và `listener_scores` là "security definer view". Đó là chủ ý: hai bảng này chỉ cho biết giờ đã kín và điểm trung bình, không lộ ai đã đặt.
+3. Mở thêm một query mới, dán [`realtime.sql`](realtime.sql) → **Run**. File này cho phép sinh viên và người lắng nghe của cùng một lịch hẹn nối cuộc gọi với nhau (và chặn người ngoài).
+4. Supabase có thể cảnh báo `busy_slots` và `listener_scores` là "security definer view". Đó là chủ ý: hai bảng này chỉ cho biết giờ đã kín và điểm trung bình, không lộ ai đã đặt.
 
 ## 3. Nối trang web với dự án
 1. **Project Settings → API Keys**: chép khoá **Publishable** (bắt đầu bằng `sb_publishable_`). Dự án cũ gọi khoá này là **anon public**, nằm ở thẻ *Legacy API Keys*.
