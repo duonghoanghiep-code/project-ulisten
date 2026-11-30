@@ -267,8 +267,9 @@
 
   /* ---------- tài khoản (Supabase). Chưa cấu hình trong data.js thì ẩn, web chạy như bản demo ---------- */
   const sb = LIVE ? supabase.createClient(SUPABASE.url, SUPABASE.anonKey) : null;
-  const ROLE = { student: 'Sinh viên', listener: 'Người lắng nghe', supervisor: 'Giám sát viên' };
-  let me = null; // { user, profile: { role, nickname } }
+  const ROLE = { student: 'Sinh viên', listener: 'Người lắng nghe', supervisor: 'Giám sát viên', admin: 'Quản trị viên' };
+  let me = null; // { user, profile: { role, nickname, status }, request: yêu cầu làm listener/supervisor gần nhất }
+  const active = () => !me || me.profile?.status === 'active';
   function renderAcct() { const b = $('#acct'); b.hidden = !sb; b.textContent = me ? (me.profile?.nickname || 'Tài khoản') : 'Đăng nhập'; }
 
   // Tải người lắng nghe, khung giờ 7 ngày tới, giờ đã kín và điểm đánh giá, rồi vẽ lại bản đồ
@@ -310,39 +311,86 @@
     if (JSON.stringify(store.get('booking')) !== before) { renderCta(); if (route().view === 'wait') onRoute(); }
   }
   async function loadMe(session) {
-    me = session ? { user: session.user, profile: (await sb.from('profiles').select('role, nickname').eq('id', session.user.id).maybeSingle()).data } : null;
+    const was = me?.profile?.status;
+    if (session) {
+      const [p, q] = await Promise.all([
+        sb.from('profiles').select('role, nickname, status').eq('id', session.user.id).maybeSingle(),
+        sb.from('role_requests').select('requested_role, status, reason, created_at').eq('user_id', session.user.id).order('created_at', { ascending: false }).limit(1).maybeSingle()]);
+      me = { user: session.user, profile: p.data, request: q.data };
+    } else me = null;
     renderAcct(); seenBk = null; renderCta();
-    if (route().view === 'listen') renderPortal();
-    if (route().view === 'sup') { seenAlerts = null; renderSup(); }
+    if (me && !active() && was !== me.profile?.status) toast(me.profile?.status === 'pending' ? `Yêu cầu làm ${ROLE[me.request?.requested_role]?.toLowerCase() || 'người lắng nghe'} đang chờ admin duyệt.` : 'Yêu cầu của bạn không được duyệt. Bấm vào tên tài khoản để xem lý do.');
+    const v = route().view;
+    if (v === 'listen') renderPortal();
+    if (v === 'sup') { seenAlerts = null; renderSup(); }
+    if (v === 'admin') { seenReq = null; renderAdmin(); }
     await liveReady; await syncBooking();
   }
   // gọi Supabase ngay trong callback có thể treo, nên đẩy ra sau
   if (sb) sb.auth.onAuthStateChange((_e, s) => setTimeout(() => loadMe(s), 0));
   renderAcct();
   $('#acct').addEventListener('click', () => me ? openAccount() : openAuth('in'));
+  $('#ctaTop').addEventListener('click', e => { if (me && !active()) { e.preventDefault(); openAccount(); } }); // "Chờ duyệt" → xem trạng thái
   function openAuth(mode) {
-    const up = mode === 'up';
+    const up = mode === 'up', provOpts = [...D.provs].sort((a, b) => a.n.localeCompare(b.n, 'vi')).map(p => `<option value="${p.k}">${esc(p.n)}</option>`).join('');
     modal(`<p class="eyebrow">Tài khoản ULISTEN</p><h3 id="modalTitle">${up ? 'Tạo tài khoản' : 'Đăng nhập'}</h3>
       <form id="authF" novalidate>
-        ${up ? `<div class="field"><label for="aNick">Tên gọi</label><input id="aNick" maxlength="20" required autocomplete="nickname" placeholder="Ví dụ: Lan"><small>Người lắng nghe sẽ gọi bạn bằng tên này. Không cần tên thật.</small></div>` : ''}
+        ${up ? `<div class="field"><p class="lb" id="aTypeL">Loại tài khoản</p><div class="chips" id="aType" role="radiogroup" aria-labelledby="aTypeL">
+            <button type="button" class="chip on" role="radio" aria-checked="true" data-v="student">Sinh viên</button><button type="button" class="chip" role="radio" aria-checked="false" data-v="listener">Người lắng nghe</button><button type="button" class="chip" role="radio" aria-checked="false" data-v="supervisor">Giám sát viên</button></div>
+            <small id="aTypeHint">Xác nhận email là dùng được ngay.</small></div>
+          <div class="field"><label for="aNick">Tên gọi</label><input id="aNick" maxlength="20" required autocomplete="nickname" placeholder="Ví dụ: Lan"><small id="aNickHint">Người lắng nghe sẽ gọi bạn bằng tên này. Không cần tên thật.</small></div>
+          <div id="aListener" hidden>
+            <div class="field"><label for="lName">Tên hiển thị với sinh viên</label><input id="lName" maxlength="40" placeholder="Ví dụ: Chị Thu"></div>
+            <div class="field"><div class="two"><div><label for="lGender">Giới tính</label><select id="lGender"><option value="">Chọn…</option><option value="f">Nữ</option><option value="m">Nam</option></select></div>
+              <div><label for="lYear">Sinh viên năm</label><select id="lYear"><option value="">Chọn…</option>${[1, 2, 3, 4, 5, 6].map(n => `<option>${n}</option>`).join('')}</select></div></div></div>
+            <div class="field"><div class="two"><div><label for="lProv">Quê (tỉnh, thành)</label><select id="lProv"><option value="">Chọn…</option>${provOpts}</select></div>
+              <div><label for="lTown">Huyện, thị xã (không bắt buộc)</label><input id="lTown" maxlength="60"></div></div></div>
+            <div class="field"><p class="lb">Chủ đề bạn sẵn lòng nghe</p><div class="chips" id="lTopics" role="group" aria-label="Chủ đề">${TOPICS.map(t => `<button type="button" class="chip" role="checkbox" aria-checked="false" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>
+            <div class="field"><label for="lIntro">Giới thiệu ngắn với sinh viên</label><textarea id="lIntro" maxlength="200" placeholder="Ví dụ: Năm nhất mình cũng từng khóc vì nhớ nhà."></textarea></div>
+          </div>
+          <div id="aSupervisor" hidden>
+            <div class="field"><label for="sName">Họ và tên</label><input id="sName" maxlength="60" autocomplete="name"></div>
+            <div class="field"><label for="sOrg">Đơn vị, vai trò</label><input id="sOrg" maxlength="100" placeholder="Ví dụ: Phòng Công tác sinh viên"></div>
+            <div class="field"><label for="sNote">Ghi chú cho admin (không bắt buộc)</label><textarea id="sNote" maxlength="300"></textarea></div>
+          </div>` : ''}
         <div class="field"><label for="aMail">Email</label><input id="aMail" type="email" required autocomplete="email"></div>
         <div class="field"><label for="aPass">Mật khẩu</label><input id="aPass" type="password" required minlength="8" autocomplete="${up ? 'new-password' : 'current-password'}">${up ? '<small>Ít nhất 8 ký tự.</small>' : ''}</div>
         <p id="aMsg" role="alert" style="font-size:13.5px;min-height:1em"></p>
         <div class="m-acts"><button type="button" class="btn btn-g" id="aSwitch">${up ? 'Đã có tài khoản' : 'Tạo tài khoản mới'}</button><button class="btn btn-a" id="aGo">${up ? 'Đăng ký' : 'Đăng nhập'}</button></div>
       </form>`, c => {
       $('#aSwitch', c).addEventListener('click', () => openAuth(up ? 'in' : 'up'));
+      const type = () => up ? picked($('#aType', c))[0] : 'student';
+      if (up) {
+        chipPick($('#aType', c), false); chipPick($('#lTopics', c), true);
+        $('#aType', c).addEventListener('click', () => {
+          const t = type(); $('#aListener', c).hidden = t !== 'listener'; $('#aSupervisor', c).hidden = t !== 'supervisor';
+          $('#aTypeHint', c).textContent = t === 'student' ? 'Xác nhận email là dùng được ngay.' : 'Sau khi xác nhận email, yêu cầu của bạn được gửi tới admin. Tài khoản dùng được khi admin duyệt.';
+          $('#aNickHint', c).textContent = t === 'student' ? 'Người lắng nghe sẽ gọi bạn bằng tên này. Không cần tên thật.' : 'Tên hiện ở góc trên của trang khi bạn đăng nhập.';
+        });
+      }
       $('#authF', c).addEventListener('submit', async e => {
         e.preventDefault();
-        const msg = $('#aMsg', c), go = $('#aGo', c), email = $('#aMail', c).value.trim(), password = $('#aPass', c).value, nick = up ? $('#aNick', c).value.trim() : '';
+        const msg = $('#aMsg', c), go = $('#aGo', c), email = $('#aMail', c).value.trim(), password = $('#aPass', c).value, nick = up ? $('#aNick', c).value.trim() : '', t = type(), v = id => $('#' + id, c).value.trim();
         if (up && !nick) { msg.textContent = 'Hãy nhập tên gọi.'; return; }
+        let application = null;
+        if (t === 'listener') {
+          application = { display_name: v('lName'), gender: v('lGender'), year: v('lYear'), province: v('lProv'), town: v('lTown'), topics: picked($('#lTopics', c)), intro: v('lIntro') };
+          const miss = [!application.display_name && 'tên hiển thị', !application.gender && 'giới tính', !application.year && 'năm học', !application.province && 'quê', !application.intro && 'giới thiệu'].filter(Boolean);
+          if (miss.length) { msg.textContent = 'Hãy điền ' + miss.join(', ') + '.'; return; }
+        } else if (t === 'supervisor') {
+          application = { full_name: v('sName'), org: v('sOrg'), note: v('sNote') };
+          if (!application.full_name || !application.org) { msg.textContent = 'Hãy điền họ tên và đơn vị.'; return; }
+        }
         if (!/^\S+@\S+\.\S+$/.test(email)) { msg.textContent = 'Email chưa đúng.'; return; }
         if (password.length < 8) { msg.textContent = 'Mật khẩu cần ít nhất 8 ký tự.'; return; }
         go.disabled = true; msg.textContent = '';
         try {
-          const { data, error } = up ? await sb.auth.signUp({ email, password, options: { data: { nickname: nick } } }) : await sb.auth.signInWithPassword({ email, password });
+          const meta = { nickname: nick, ...(application ? { requested_role: t, application } : {}) };
+          const { data, error } = up ? await sb.auth.signUp({ email, password, options: { data: meta } }) : await sb.auth.signInWithPassword({ email, password });
           if (error) throw error;
-          if (up && !data.session) { msg.textContent = 'Đã gửi email xác nhận. Mở email rồi quay lại đăng nhập nhé.'; return; }
-          closeModal(); toast(up ? 'Đã tạo tài khoản.' : 'Đã đăng nhập.');
+          const wait = application ? ' Sau đó yêu cầu làm ' + ROLE[t].toLowerCase() + ' sẽ chờ admin duyệt.' : '';
+          if (up && !data.session) { msg.textContent = 'Đã gửi email xác nhận. Mở email rồi quay lại đăng nhập nhé.' + wait; return; }
+          closeModal(); toast(up ? 'Đã tạo tài khoản.' + wait : 'Đã đăng nhập.');
         } catch (err) {
           msg.textContent = /invalid login/i.test(err.message) ? 'Email hoặc mật khẩu chưa đúng.' : /already registered/i.test(err.message) ? 'Email này đã có tài khoản – hãy đăng nhập.' : /fetch|network/i.test(err.message) ? 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.' : 'Có lỗi: ' + err.message;
         } finally { go.disabled = false; }
@@ -350,8 +398,11 @@
     });
   }
   function openAccount() {
-    modal(`<p class="eyebrow">${esc(ROLE[me.profile?.role] || 'Tài khoản')}</p><h3 id="modalTitle">${esc(me.profile?.nickname || 'Tài khoản của bạn')}</h3><p>${esc(me.user.email)}</p>
-      <div class="m-acts">${me.profile?.role === 'listener' ? '<a class="btn btn-g" href="#/truc">Lịch trực</a>' : me.profile?.role === 'supervisor' ? '<a class="btn btn-g" href="#/giam-sat">Giám sát</a>' : '<button class="btn btn-g" data-close>Đóng</button>'}<button class="btn btn-a" id="aOut">Đăng xuất</button></div>`,
+    const r = me.request, s = me.profile?.status, link = { listener: ['#/truc', 'Lịch trực'], supervisor: ['#/giam-sat', 'Giám sát'], admin: ['#/admin', 'Quản trị'] }[me.profile?.role];
+    const state = s === 'pending' ? `<div class="empty-note" style="margin-top:12px">Yêu cầu làm <b>${esc(ROLE[r?.requested_role]?.toLowerCase() || 'người lắng nghe')}</b> đang chờ admin duyệt. Trong lúc chờ, tài khoản chưa đặt hẹn hay nhận cuộc gọi được.</div>`
+      : s === 'rejected' ? `<div class="empty-note" style="margin-top:12px">Yêu cầu làm ${esc(ROLE[r?.requested_role]?.toLowerCase() || 'người lắng nghe')} không được duyệt${r?.reason ? ': ' + esc(r.reason) : '.'} Hãy liên hệ nhóm ULISTEN nếu cần.</div>` : '';
+    modal(`<p class="eyebrow">${esc(ROLE[me.profile?.role] || 'Tài khoản')}</p><h3 id="modalTitle">${esc(me.profile?.nickname || 'Tài khoản của bạn')}</h3><p>${esc(me.user.email)}</p>${state}
+      <div class="m-acts">${link && s === 'active' ? `<a class="btn btn-g" href="${link[0]}">${link[1]}</a>` : '<button class="btn btn-g" data-close>Đóng</button>'}<button class="btn btn-a" id="aOut">Đăng xuất</button></div>`,
       c => $('#aOut', c).addEventListener('click', async () => { await sb.auth.signOut(); closeModal(); toast('Đã đăng xuất.'); }));
   }
   document.addEventListener('click', e => { const s = e.target.closest('[data-scroll]'); if (!s) return; e.preventDefault(); const go = () => document.getElementById(s.dataset.scroll).scrollIntoView({ behavior: 'smooth' }); if (route().view !== 'home' || map.level !== 'country') { nav('#/'); setTimeout(go, 350); } else go(); });
@@ -418,6 +469,7 @@
   function confirmBook() {
     // Luồng người dùng: phải đăng ký/đăng nhập trước khi đặt hẹn
     if (sb && !me) { toast('Đăng nhập hoặc tạo tài khoản để đặt hẹn.'); openAuth('up'); return; }
+    if (!active()) { openAccount(); return; } // đang chờ duyệt hoặc bị từ chối: hiện lý do thay vì để cơ sở dữ liệu từ chối
     const l = L.find(x => x.id === B.pick.id), nick = me?.profile?.nickname || store.get('nick') || ''; // đăng nhập thì lấy tên gọi của tài khoản, không lấy tên người dùng trước để lại trên máy
     let minutes = 20;
     modal(`<p class="eyebrow">Xác nhận hẹn</p><h3 id="modalTitle">${esc(l.name)} · ${SLOTS[B.pick.i]} ${dayName(B.day)}</h3>
@@ -721,6 +773,8 @@
     if (route().view !== 'listen') return;
     const err = [pf, bk, av, rp].find(r => r.error);
     if (err) { console.error(err.error); if (force) root.innerHTML = `<h1>Trang người lắng nghe</h1><p class="sub">Chưa tải được lịch trực. Kiểm tra mạng rồi tải lại trang.</p>`; return; }
+    // vai trò listener nhưng chưa có hồ sơ (bảng listeners) thì không mở khung giờ được – báo rõ thay vì báo lỗi mạng
+    if (!pf.data) { root.innerHTML = `<h1>Trang người lắng nghe</h1><p class="sub">Tài khoản của bạn đã được duyệt là người lắng nghe nhưng chưa có hồ sơ (tên, tỉnh, giới thiệu), nên chưa mở được khung giờ. Nhờ quản trị viên chạy supabase/add-listener.sql với email của bạn.</p>`; return; }
     const reported = new Set(rp.data.map(r => r.booking_id)), now = Date.now();
     const upcoming = bk.data.filter(b => b.status === 'booked' && callEnd(b) > now);
     const toReport = bk.data.filter(b => !reported.has(b.id) && (b.status === 'in_call' || callEnd(b) <= now));
@@ -921,6 +975,93 @@
   }
 
   /* ==========================================================================
+     ADMIN – duyệt yêu cầu làm người lắng nghe / giám sát viên, quản lý vai trò tài khoản
+     ========================================================================== */
+  let adminTimer = null, adminSig = null, seenReq = null;
+  const GENDER = { f: 'Nữ', m: 'Nam' }, STATUS = { active: 'đang dùng', pending: 'chờ duyệt', rejected: 'bị từ chối' };
+
+  async function renderAdmin(force = true) {
+    const root = $('#adminRoot');
+    if (!sb) { root.innerHTML = `<h1>Quản trị</h1><p class="sub">Cần kết nối Supabase (xem supabase/SETUP-SUPABASE.md).</p>`; return; }
+    await liveReady;
+    if (!me) { if (force) { root.innerHTML = `<h1>Quản trị</h1><p class="sub">Đăng nhập bằng tài khoản admin.</p><div class="row2"><button class="btn btn-a" id="adIn">Đăng nhập</button></div>`; $('#adIn').addEventListener('click', () => openAuth('in')); } return; }
+    if (me.profile?.role !== 'admin') { root.innerHTML = `<h1>Quản trị</h1><p class="sub">Trang này chỉ dành cho admin. Tài khoản của bạn là ${esc(ROLE[me.profile?.role] || 'sinh viên')}.</p>`; return; }
+    const [rq, us] = await Promise.all([
+      sb.from('role_requests').select('id, user_id, email, requested_role, details, status, reason, created_at, decided_at').order('created_at', { ascending: false }).limit(100),
+      sb.rpc('admin_users')]);
+    if (route().view !== 'admin') return;
+    const err = [rq, us].find(r => r.error);
+    if (err) { console.error(err.error); if (force) root.innerHTML = `<h1>Quản trị</h1><p class="sub">Chưa tải được dữ liệu. Kiểm tra mạng rồi tải lại trang.</p>`; return; }
+    const pending = rq.data.filter(r => r.status === 'pending'), done = rq.data.filter(r => r.status !== 'pending').slice(0, 10);
+    const nick = Object.fromEntries(us.data.map(u => [u.id, u.nickname]));
+    if (seenReq) { const fresh = pending.filter(r => !seenReq.has(r.id)); if (fresh.length) toast(`Yêu cầu mới: ${fresh[0].email} xin làm ${ROLE[fresh[0].requested_role].toLowerCase()}`); }
+    seenReq = new Set(pending.map(r => r.id));
+    const sig = JSON.stringify([rq.data.map(r => r.id + r.status), us.data.map(u => u.id + u.role + u.status)]);
+    if (!force && sig === adminSig) return; adminSig = sig;
+    const kv = pairs => `<dl class="kv">${pairs.filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
+    const details = r => { const d = r.details || {}; return r.requested_role === 'listener'
+      ? kv([['Tên hiển thị', d.display_name], ['Giới tính', GENDER[d.gender]], ['Năm học', d.year && 'Năm ' + d.year], ['Quê', PROV[d.province]?.n], ['Huyện, thị xã', d.town], ['Chủ đề', (d.topics || []).join(', ')], ['Giới thiệu', d.intro]])
+      : kv([['Họ và tên', d.full_name], ['Đơn vị, vai trò', d.org], ['Ghi chú', d.note]]); };
+    const reqCard = r => `<div class="card sup-al${r.status === 'pending' ? '' : ' done'}" style="${r.status === 'pending' ? 'border-color:var(--amb-line)' : ''}">
+        <div class="row2" style="margin:0;justify-content:space-between"><b>${esc(r.email || '')} · xin làm ${ROLE[r.requested_role].toLowerCase()}</b><span class="chip${r.status === 'pending' ? ' on' : ''}">${r.status === 'pending' ? 'Chờ duyệt' : r.status === 'approved' ? 'Đã duyệt' : 'Đã từ chối'} · ${at(+new Date(r.decided_at || r.created_at))}</span></div>
+        ${kv([['Tên gọi', nick[r.user_id]], ['Gửi lúc', at(+new Date(r.created_at))]])}${details(r)}${r.reason ? kv([['Lý do', r.reason]]) : ''}
+        ${r.status === 'pending' ? `<div class="row2"><button class="btn btn-a btn-s" data-approve="${r.id}">Duyệt</button><button class="btn btn-g btn-s" data-reject="${r.id}">Từ chối</button></div>` : ''}</div>`;
+    root.innerHTML = `<p class="eyebrow">Quản trị viên</p><h1>Quản trị</h1>
+      <p class="sub">Duyệt người lắng nghe và giám sát viên mới, đổi vai trò tài khoản. Trang tự tải lại mỗi 30 giây.</p>
+      <h2>Yêu cầu chờ duyệt${pending.length ? ` (${pending.length})` : ''}</h2>
+      ${pending.length ? pending.map(reqCard).join('') : '<div class="empty-note">Không có yêu cầu nào đang chờ.</div>'}
+      <h2>Tài khoản (${us.data.length})</h2>
+      <div class="lst">${us.data.map(u => `<div class="li"><span class="av ${avCls(u.id)}">${esc((u.nickname || u.email || '?')[0])}</span><div class="grow"><div class="nm">${esc(u.nickname || '—')} · ${esc(u.email)}</div><div class="mt">${esc(ROLE[u.role] || u.role)} · ${STATUS[u.status] || u.status} · tạo ${at(+new Date(u.created_at))}${u.last_sign_in_at ? ' · đăng nhập ' + at(+new Date(u.last_sign_in_at)) : ''}</div></div>
+        ${u.id === me.user.id ? '<span class="chip">Bạn</span>' : `<select class="ad-role" data-user="${u.id}" aria-label="Vai trò của ${esc(u.nickname || u.email)}">${Object.entries(ROLE).map(([k, v]) => `<option value="${k}"${k === u.role ? ' selected' : ''}>${v}</option>`).join('')}</select><button class="btn btn-g btn-s ad-del" data-del="${u.id}" aria-label="Xoá tài khoản ${esc(u.nickname || u.email)}">Xoá</button>`}</div>`).join('')}</div>
+      ${done.length ? `<h2>Đã xử lý gần đây</h2>${done.map(reqCard).join('')}` : ''}`;
+    root.querySelectorAll('[data-approve]').forEach(b => b.addEventListener('click', async () => {
+      const r = pending.find(x => x.id == b.dataset.approve); b.disabled = true;
+      const { error } = await sb.rpc('decide_request', { req_id: r.id, approve: true });
+      if (error) { console.error(error); b.disabled = false; toast('Chưa duyệt được: ' + error.message); return; }
+      toast(`Đã duyệt ${r.email} làm ${ROLE[r.requested_role].toLowerCase()}.`); renderAdmin();
+    }));
+    root.querySelectorAll('[data-reject]').forEach(b => b.addEventListener('click', () => {
+      const r = pending.find(x => x.id == b.dataset.reject);
+      modal(`<p class="eyebrow">Từ chối yêu cầu</p><h3 id="modalTitle">${esc(r.email)} xin làm ${ROLE[r.requested_role].toLowerCase()}</h3>
+        <div class="field"><label for="rjWhy">Lý do (người xin sẽ thấy)</label><textarea id="rjWhy" maxlength="500" placeholder="Ví dụ: Bạn cần hoàn thành khoá đào tạo trước"></textarea></div>
+        <p id="rjMsg" role="alert" style="font-size:13.5px"></p>
+        <div class="m-acts"><button class="btn btn-g" data-close>Để sau</button><button class="btn btn-a" id="rjGo">Từ chối</button></div>`, c => $('#rjGo', c).addEventListener('click', async e => {
+        const why = $('#rjWhy', c).value.trim(); if (!why) { $('#rjMsg', c).textContent = 'Ghi lý do để người xin biết.'; return; }
+        const btn = e.currentTarget; btn.disabled = true;
+        const { error } = await sb.rpc('decide_request', { req_id: r.id, approve: false, why });
+        if (error) { console.error(error); btn.disabled = false; $('#rjMsg', c).textContent = 'Chưa lưu được: ' + error.message; return; }
+        closeModal(); toast('Đã từ chối yêu cầu.'); renderAdmin();
+      }));
+    }));
+    root.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => {
+      const u = us.data.find(x => x.id === b.dataset.del), name = esc(u.nickname || u.email);
+      modal(`<p class="eyebrow" style="color:var(--red)">Xoá tài khoản</p><h3 id="modalTitle">Xoá hẳn ${name}?</h3>
+        <p>${esc(ROLE[u.role] || u.role)} · ${esc(u.email)}</p>
+        <div class="empty-note" style="margin-top:10px">Không khôi phục được. Xoá cả ${u.role === 'listener' ? 'hồ sơ người lắng nghe, khung giờ, <b>mọi lịch hẹn người này nhận</b> (kèm cảnh báo, đánh giá, báo cáo)' : u.role === 'supervisor' ? 'ca trực (cảnh báo họ đã xử lý vẫn được giữ)' : 'lịch hẹn, đánh giá của người này'} và yêu cầu duyệt nếu có.<br>Chỉ muốn tạm khoá? Hãy đổi vai trò thay vì xoá.</div>
+        <div class="field"><label for="delMail">Gõ lại email để xác nhận</label><input id="delMail" type="email" autocomplete="off" spellcheck="false"></div>
+        <p id="delMsg" role="alert" style="font-size:13.5px"></p>
+        <div class="m-acts"><button class="btn btn-g" data-close>Huỷ</button><button class="btn btn-a" id="delGo" disabled style="background:var(--end);color:#fff;box-shadow:none">Xoá tài khoản</button></div>`, c => {
+        const go = $('#delGo', c), inp = $('#delMail', c);
+        inp.addEventListener('input', () => go.disabled = inp.value.trim().toLowerCase() !== String(u.email).toLowerCase());
+        go.addEventListener('click', async () => {
+          go.disabled = true;
+          const { error } = await sb.rpc('admin_delete_user', { target: u.id });
+          if (error) { console.error(error); go.disabled = false; $('#delMsg', c).textContent = 'Chưa xoá được: ' + error.message; return; }
+          closeModal(); toast(`Đã xoá tài khoản ${u.nickname || u.email}.`); renderAdmin();
+        });
+      });
+    }));
+    root.querySelectorAll('.ad-role').forEach(s => s.addEventListener('change', async () => {
+      const u = us.data.find(x => x.id === s.dataset.user), to = s.value;
+      if (!confirm(`Đổi ${u.nickname || u.email} từ ${ROLE[u.role]} thành ${ROLE[to]}?`)) { s.value = u.role; return; }
+      s.disabled = true;
+      const { error } = await sb.rpc('admin_set_role', { target: u.id, new_role: to });
+      if (error) { console.error(error); s.disabled = false; s.value = u.role; toast(error.message); return; }
+      toast(`Đã đổi ${u.nickname || u.email} thành ${ROLE[to].toLowerCase()}.`); renderAdmin();
+    }));
+  }
+
+  /* ==========================================================================
      ROUTER
      ========================================================================== */
   function route() {
@@ -933,6 +1074,7 @@
     if (parts[0] === 'goi') return { view: 'call', params };
     if (parts[0] === 'xong') return { view: 'done', params };
     if (parts[0] === 'truc') return parts[1] === 'goi' && parts[2] ? { view: 'call', bid: parts[2], params } : { view: 'listen', params };
+    if (parts[0] === 'admin') return { view: 'admin', params };
     if (parts[0] === 'giam-sat') return parts[1] === 'goi' && parts[2] ? { view: 'call', bid: parts[2], as: 'sup', params } : { view: 'sup', params };
     return { view: 'home', params };
   }
@@ -940,8 +1082,10 @@
   // Nút đầu trang: người lắng nghe → lịch trực; sinh viên có lịch hẹn → phòng chờ; còn lại → bắt đầu
   function renderCta() {
     const v = route().view, bk = store.get('booking'), cta = $('#ctaTop');
-    if (me?.profile?.role === 'listener') { cta.textContent = 'Lịch trực'; cta.href = '#/truc'; }
+    if (me && !active()) { cta.textContent = me.profile?.status === 'pending' ? 'Chờ duyệt' : 'Không được duyệt'; cta.href = '#/'; }
+    else if (me?.profile?.role === 'listener') { cta.textContent = 'Lịch trực'; cta.href = '#/truc'; }
     else if (me?.profile?.role === 'supervisor') { cta.textContent = 'Giám sát'; cta.href = '#/giam-sat'; }
+    else if (me?.profile?.role === 'admin') { cta.textContent = 'Quản trị'; cta.href = '#/admin'; }
     else if (bk && v !== 'wait' && v !== 'call') { cta.textContent = 'Lịch hẹn ' + SLOTS[bk.slot]; cta.href = '#/phong-cho'; }
     else { cta.textContent = 'Bắt đầu'; cta.href = '#/ban-do'; }
   }
@@ -952,6 +1096,7 @@
     if (prevView === 'wait' && r.view !== 'wait') { stopMic(); clearInterval(waitTimer); }
     if (prevView === 'listen' && r.view !== 'listen') clearInterval(portalTimer);
     if (prevView === 'sup' && r.view !== 'sup') clearInterval(supTimer);
+    if (prevView === 'admin' && r.view !== 'admin') clearInterval(adminTimer);
     Player.stop(); closeModal();
     $$('.view').forEach(v => v.hidden = v.dataset.view !== r.view);
     $('#foot').hidden = r.view === 'call';
@@ -972,6 +1117,7 @@
       if (r.view === 'book') { renderBook(r.prov, r.params); document.title = 'Hẹn người lắng nghe – ULISTEN'; }
       if (r.view === 'wait') { renderWait(); document.title = 'Phòng chờ – ULISTEN'; }
       if (r.view === 'call') { renderCall(r.bid, r.as); document.title = 'Đang trò chuyện – ULISTEN'; }
+      if (r.view === 'admin') { renderAdmin(); clearInterval(adminTimer); adminTimer = setInterval(() => renderAdmin(false), 30000); document.title = 'Quản trị – ULISTEN'; }
       if (r.view === 'sup') { renderSup(); clearInterval(supTimer); supTimer = setInterval(() => renderSup(false), 10000); document.title = 'Giám sát ca trực – ULISTEN'; }
       if (r.view === 'listen') { renderPortal(); clearInterval(portalTimer); portalTimer = setInterval(() => renderPortal(false), 30000); document.title = 'Lịch trực – ULISTEN'; }
       if (r.view === 'done') { renderDone(); document.title = 'Cảm ơn bạn – ULISTEN'; }
