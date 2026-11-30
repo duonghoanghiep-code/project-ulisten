@@ -230,15 +230,16 @@ drop policy if exists listeners_read on public.listeners;
 create policy listeners_read on public.listeners for select to anon, authenticated
   using (active or id = auth.uid() or public.is_staff());
 drop policy if exists listeners_update_own on public.listeners;
+-- chỉ tài khoản đang là người lắng nghe: người đã bị gỡ quyền không tự bật lại hồ sơ được
 create policy listeners_update_own on public.listeners for update to authenticated
-  using (id = auth.uid()) with check (id = auth.uid());
+  using (id = auth.uid() and public.my_role()::text = 'listener') with check (id = auth.uid());
 
 -- availability: công khai; người lắng nghe quản lý giờ của mình
 drop policy if exists availability_read on public.availability;
 create policy availability_read on public.availability for select to anon, authenticated using (true);
 drop policy if exists availability_own on public.availability;
 create policy availability_own on public.availability for all to authenticated
-  using (listener_id = auth.uid()) with check (listener_id = auth.uid() and public.me_active());
+  using (listener_id = auth.uid()) with check (listener_id = auth.uid() and public.me_active() and public.my_role()::text = 'listener');
 
 -- bookings
 drop policy if exists bookings_read on public.bookings;
@@ -251,6 +252,7 @@ create policy bookings_insert on public.bookings for insert to authenticated
     student_id = auth.uid() and public.me_active() and status = 'booked' and starts_at > now()
     and exists (select 1 from public.availability a
                 where a.listener_id = bookings.listener_id and a.starts_at = bookings.starts_at)
+    and exists (select 1 from public.listeners l where l.id = bookings.listener_id and l.active)
   );
 -- Sinh viên chỉ được huỷ; người lắng nghe cập nhật trạng thái cuộc gọi của mình
 drop policy if exists bookings_student_cancel on public.bookings;
@@ -264,9 +266,10 @@ create policy bookings_listener_status on public.bookings for update to authenti
 
 -- supervisor_shifts
 drop policy if exists shifts_supervisor on public.supervisor_shifts;
+-- giám sát viên và admin (admin trực thay khi chưa có giám sát viên)
 create policy shifts_supervisor on public.supervisor_shifts for all to authenticated
-  using (public.my_role() = 'supervisor')
-  with check (public.my_role() = 'supervisor' and supervisor_id = auth.uid());
+  using (public.is_staff())
+  with check (public.is_staff() and supervisor_id = auth.uid());
 
 -- safety_alerts: người trong cuộc gọi báo; giám sát viên xem và xử lý
 drop policy if exists alerts_insert on public.safety_alerts;
@@ -281,8 +284,8 @@ create policy alerts_read on public.safety_alerts for select to authenticated
   using (raised_by = auth.uid() or public.is_staff());
 drop policy if exists alerts_resolve on public.safety_alerts;
 create policy alerts_resolve on public.safety_alerts for update to authenticated
-  using (public.my_role() = 'supervisor')
-  with check (public.my_role() = 'supervisor' and resolved_by = auth.uid());
+  using (public.is_staff())
+  with check (public.is_staff() and resolved_by = auth.uid());
 
 -- ratings: sinh viên chấm một lần cho cuộc hẹn của mình
 drop policy if exists ratings_insert on public.ratings;
@@ -367,6 +370,7 @@ begin
   end if;
   update public.profiles set role = new_role::public.user_role, status = 'active' where id = target;
   update public.listeners set active = (new_role = 'listener') where id = target; -- giữ hồ sơ để lịch hẹn cũ vẫn còn
+  if new_role <> 'listener' then delete from public.availability where listener_id = target and starts_at > now(); end if;
   update public.role_requests set status = 'rejected', reason = 'Admin đã đổi vai trò', decided_at = now(), decided_by = auth.uid()
     where user_id = target and status = 'pending';
 end $$;

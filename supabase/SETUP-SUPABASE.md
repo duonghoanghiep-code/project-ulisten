@@ -25,7 +25,7 @@ Supabase lo phần đăng nhập và cơ sở dữ liệu. Gói miễn phí đ�
 ## 4. Cài đặt đăng nhập
 **Authentication → URL Configuration**:
 - **Site URL**: địa chỉ Vercel của nhóm, ví dụ `https://ulisten.vercel.app`. Email xác nhận sẽ dẫn về đây.
-- **Redirect URLs**: thêm cả `http://localhost:3000` (hoặc cổng nhóm dùng khi chạy thử).
+- **Redirect URLs**: thêm `https://<địa chỉ Vercel>/**` (cần cho link **Quên mật khẩu** quay về đúng trang), và cả `http://localhost:3000` (hoặc cổng nhóm dùng khi chạy thử).
 
 Mặc định người đăng ký phải bấm link trong email xác nhận rồi mới đăng nhập được. Gói miễn phí chỉ gửi được vài email mỗi giờ; khi chạy thật nên nối dịch vụ email riêng (Authentication → Emails → SMTP).
 
@@ -46,6 +46,7 @@ Trong lúc chờ, tài khoản không đặt hẹn hay nhận cuộc gọi đư�
 - **Duyệt** yêu cầu: người lắng nghe được tạo hồ sơ từ thông tin đã điền, rồi tự mở khung giờ ở trang **Lịch trực**. Giám sát viên vào được trang **Giám sát** ngay.
 - **Từ chối** kèm lý do: người xin thấy lý do khi bấm vào tên tài khoản.
 - **Đổi vai trò** bất kỳ tài khoản (ví dụ gỡ quyền người lắng nghe về sinh viên). Hồ sơ người lắng nghe được giữ lại (ẩn đi) để lịch hẹn và báo cáo cũ vẫn còn, nên có thể trả quyền lại sau. Admin không tự đổi vai trò của mình.
+- **Trực thay giám sát viên**: admin vào được trang Giám sát (vào ca, xử lý cảnh báo, vào nghe và tiếp quản cuộc gọi), nên khi chưa có giám sát viên nào, admin vẫn trực được. Cần chạy lại cả `schema.sql` và `realtime.sql` sau khi cập nhật.
 - **Xoá** hẳn một tài khoản (gõ lại email để xác nhận). Không khôi phục được: xoá cả lịch hẹn, đánh giá, khung giờ, ca trực của người đó; xoá người lắng nghe thì xoá luôn mọi lịch hẹn họ nhận (kèm cảnh báo, báo cáo). Cảnh báo mà một giám sát viên đã xử lý vẫn được giữ. Admin không tự xoá mình.
 
 Mọi quyền được kiểm tra trong cơ sở dữ liệu: người dùng không tự duyệt mình, không tự đổi vai trò, và ai xin làm admin khi đăng ký chỉ nhận tài khoản sinh viên.
