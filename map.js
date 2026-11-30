@@ -26,7 +26,7 @@
       this.box.querySelector('.map-svg').appendChild(svg);
       const defs = el('defs', {}, svg);
       defs.innerHTML = `
-        <linearGradient id="g-dim" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="260" y2="873"><stop offset="0" stop-color="#2d3978"/><stop offset="1" stop-color="#222b62"/></linearGradient>
+        <linearGradient id="g-dim" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="260" y2="873"><stop offset="0" style="stop-color:var(--map-dim-1)"/><stop offset="1" style="stop-color:var(--map-dim-2)"/></linearGradient>
         <linearGradient id="g-lit" gradientUnits="userSpaceOnUse" x1="100" y1="120" x2="420" y2="760"><stop offset="0" stop-color="#ffe3ab"/><stop offset=".5" stop-color="#f8b866"/><stop offset="1" stop-color="#ea8e45"/></linearGradient>
         <linearGradient id="g-hot" gradientUnits="userSpaceOnUse" x1="100" y1="120" x2="420" y2="760"><stop offset="0" stop-color="#fff5dc"/><stop offset="1" stop-color="#ffc979"/></linearGradient>
         <filter id="f-glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="12"/></filter>

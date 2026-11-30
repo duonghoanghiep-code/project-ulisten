@@ -23,7 +23,7 @@
     vol: '<svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
     end: '<svg viewBox="0 0 24 24"><path d="M3 13.5c5-4.2 13-4.2 18 0l-1.9 2.7a1.2 1.2 0 0 1-1.5.4l-2.7-1.3a1.2 1.2 0 0 1-.7-1.1v-1.7a11.5 11.5 0 0 0-4.4 0v1.7a1.2 1.2 0 0 1-.7 1.1l-2.7 1.3a1.2 1.2 0 0 1-1.5-.4z"/></svg>',
     hand: '<svg viewBox="0 0 24 24"><path d="M12 21c-4 0-7-3-7-7V9.5a1.5 1.5 0 0 1 3 0V12M8 12V5.5a1.5 1.5 0 0 1 3 0V11M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V6.5a1.5 1.5 0 0 1 3 0V14c0 4-2 7-5 7z"/></svg>',
-    shield: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#f8b866" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7.5-3.6 7.5-9.4V5.3L12 2.6 4.5 5.3v6.3C4.5 17.4 12 21 12 21z"/><path d="M9 11.8l2.1 2.1 4-4"/></svg>',
+    shield: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" style="stroke:var(--amb)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7.5-3.6 7.5-9.4V5.3L12 2.6 4.5 5.3v6.3C4.5 17.4 12 21 12 21z"/><path d="M9 11.8l2.1 2.1 4-4"/></svg>',
     x: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   };
 
@@ -39,6 +39,12 @@
   }
   function closeModal() { const m = $('#modal'); if (m.hidden) return; m.hidden = true; document.body.style.overflow = ''; m.dispatchEvent(new Event('closed')); lastFocus && lastFocus.focus && lastFocus.focus(); }
   $('#modal').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal(); });
+
+  /* ---------- chế độ sáng/tối (chọn sẵn trong <head>, ở đây chỉ là nút đổi và ghi nhớ) ---------- */
+  const themeBtn = $('#themeBtn'), htmlEl = document.documentElement;
+  const syncThemeBtn = () => themeBtn.setAttribute('aria-label', htmlEl.dataset.theme === 'light' ? 'Chuyển sang chế độ tối' : 'Chuyển sang chế độ sáng');
+  themeBtn.addEventListener('click', () => { const t = htmlEl.dataset.theme === 'light' ? 'dark' : 'light'; window.ulistenTheme(t); store.set('theme', t); });
+  new MutationObserver(syncThemeBtn).observe(htmlEl, { attributes: true, attributeFilter: ['data-theme'] }); syncThemeBtn();
 
   /* ---------- status (open tonight?) ---------- */
   function updateStatus() {
@@ -169,7 +175,7 @@
       ${v ? `<div class="voice"><div class="vlabel">Nghe giọng ${esc(p.n)}</div><div class="q">“${esc(COMMON_LINE)}”</div>${vlist(k).map((vv, j) => `<div class="player" style="margin-top:${j ? 12 : 0}px"><button class="play" data-voice="${k}.${j}" aria-label="Nghe giọng ${esc(vname(k + '.' + j))}">${ICON.play}</button>${vv.label ? `<span class="vtag">${esc(vv.label)}</span>` : ''}${waveHTML(k + '.' + j, vlist(k).length > 1 ? 30 : 40)}<span class="tm">0:00</span></div>`).join('')}</div>`
            : `<div class="empty-note">Chưa có lời chào thu sẵn bằng giọng ${esc(p.n)}.${VOICES[near] ? ` Nghe thử giọng gần nhất: <b>${esc(PROV[near].n)}</b>.` : ''} <button class="chip" data-modal="record" style="margin-top:10px">Góp tiếng quê ${esc(p.n)}</button></div>`}
       ${ls.length ? `<p class="sub">Người lắng nghe</p><div class="lst">${ls.map(l => { const f = earliestAny([l]); return `<button class="li" data-book="${k}" data-l="${l.id}"><span class="av ${avCls(l.id)}">${l.name.split(' ').pop()[0]}</span><div class="grow"><div class="nm">${esc(l.name)}</div><div class="mt">Năm ${l.year} · ${esc(l.town)}${l.votes ? ` · ★ ${l.score}` : ''}</div></div><span class="chip">${f ? (f.day ? dayName(f.day) + ' ' : 'rảnh từ ') + SLOTS[f.i] : 'kín lịch'}</span></button>`; }).join('')}</div>
-        <div class="acts"><a class="btn btn-a" href="#/hen/${k}">Chọn người lắng nghe</a>${e ? `<button class="btn btn-g" data-quick="${k}">${ICON.bolt.replace('class="bolt"', 'width="17" height="17" fill="none" stroke="#ffe0a3" stroke-width="1.7"')}Ghép nhanh</button>` : ''}</div>`
+        <div class="acts"><a class="btn btn-a" href="#/hen/${k}">Chọn người lắng nghe</a>${e ? `<button class="btn btn-g" data-quick="${k}">${ICON.bolt.replace('class="bolt"', 'width="17" height="17" fill="none" style="stroke:var(--amb-l)" stroke-width="1.7"')}Ghép nhanh</button>` : ''}</div>`
         : near ? `<p class="sub">Người lắng nghe</p><div class="empty-note">Chưa có người lắng nghe từ ${esc(p.n)}. Bạn vẫn có thể trò chuyện với <b>${esc(PROV[near].n)}</b> (giọng gần nhất) hoặc chọn <b>giọng bất kỳ</b>.</div>
         <div class="acts"><a class="btn btn-a" href="#/hen/${near}?scope=region">Giọng gần nhất</a><a class="btn btn-g" href="#/hen/${k}?scope=any">Giọng bất kỳ</a></div>`
         : `<p class="sub">Người lắng nghe</p><div class="empty-note">Hiện chưa có người lắng nghe nào mở lịch. Bạn quay lại sau nhé.</div>`}
@@ -222,12 +228,12 @@
     $('#lineCard').innerHTML = `<button class="play" data-voice="${first}" aria-label="Nghe giọng ${esc(vname(first))}">${ICON.play}</button><div style="flex:1"><div class="q">“${esc(COMMON_LINE)}”</div><div class="now">Bấm để nghe · giọng ${esc(vname(first))}</div></div>${waveHTML(first, 46)}`;
     const cards = Object.keys(VOICES).flatMap(k => vlist(k).map((vv, j) => { const c = listenersIn(k).length; return `<div class="vc card"><button class="play" data-voice="${k}.${j}" aria-label="Nghe giọng ${esc(vname(k + '.' + j))}">${ICON.play}</button><div class="grow"><div class="nm">${esc(PROV[k].n)}${vv.label ? ` <span class="vtag">${esc(vv.label)}</span>` : ''}</div><div class="s">${R[PROV[k].r].name}${c ? ' · ' + c + ' người đang trực' : ''}</div></div>${c ? '<span class="live"></span>' : ''}</div>`; }))
       .concat(VOICES_SOON.filter(k => !VOICES[k]).map(k => `<div class="vc card soon" aria-disabled="true"><span class="play ghost">${ICON.mic}</span><div class="grow"><div class="nm">${esc(PROV[k].n)}</div><div class="s">Đang thu âm</div></div></div>`))
-      .concat([`<button class="vc card add" data-modal="record"><span class="play ghost" style="border:1px dashed rgba(248,184,102,.5);background:transparent"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#f8b866" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><div class="grow"><div class="nm">Góp tiếng quê bạn</div><div class="s">Thu một câu, khoảng 10 giây</div></div></button>`]);
+      .concat([`<button class="vc card add" data-modal="record"><span class="play ghost" style="border:1px dashed rgba(var(--amb-rgb),.5);background:transparent"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" style="stroke:var(--amb)" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><div class="grow"><div class="nm">Góp tiếng quê bạn</div><div class="s">Thu một câu, khoảng 10 giây</div></div></button>`]);
     $('#voiceGrid').innerHTML = cards.join('');
-    $$('#voiceGrid .play.ghost svg').forEach(s => { s.setAttribute('width', 18); s.setAttribute('height', 18); s.setAttribute('fill', 'none'); s.setAttribute('stroke', '#8f99c6'); s.setAttribute('stroke-width', '1.7'); });
+    $$('#voiceGrid .play.ghost svg').forEach(s => { s.setAttribute('width', 18); s.setAttribute('height', 18); s.setAttribute('fill', 'none'); s.style.stroke = 'var(--ink-3)'; s.setAttribute('stroke-width', '1.7'); });
     // mini map in step 1
     const sv = $('.step-vis.v1 svg'), NS = 'http://www.w3.org/2000/svg';
-    if (!sv.children.length) D.provs.forEach(p => { const u = document.createElementNS(NS, 'use'); u.setAttribute('href', '#p-' + p.k); u.setAttribute('fill', p.k === 'hatinh' ? '#ffd892' : p.r === 'trung' ? '#e9a35a' : '#2c3876'); u.setAttribute('stroke', p.r === 'trung' ? '#c9773a' : '#3a478c'); u.setAttribute('stroke-width', '.8'); if (p.k === 'hatinh') u.setAttribute('transform', 'translate(0 -6)'); sv.appendChild(u); });
+    if (!sv.children.length) D.provs.forEach(p => { const u = document.createElementNS(NS, 'use'); u.setAttribute('href', '#p-' + p.k); u.style.fill = p.k === 'hatinh' ? '#ffd892' : p.r === 'trung' ? '#e9a35a' : 'var(--map-dim)'; u.style.stroke = p.r === 'trung' ? '#c9773a' : 'var(--map-stroke)'; u.setAttribute('stroke-width', '.8'); if (p.k === 'hatinh') u.setAttribute('transform', 'translate(0 -6)'); sv.appendChild(u); });
   }
   renderVoices();
 
@@ -578,7 +584,7 @@
     if (!bk) { root.innerHTML = `<div style="grid-column:1/-1;text-align:center"><h1>Bạn chưa có lịch hẹn nào</h1><p class="sub">Chọn quê của bạn để bắt đầu.</p><a class="btn btn-a" href="#/ban-do">Mở bản đồ tiếng quê</a></div>`; return; }
     // người lắng nghe có thể đã tạm nghỉ (không còn trong danh sách) – vẫn hiện lịch hẹn
     const l = L.find(x => x.id === bk.lid) || { id: bk.lid, name: 'Người lắng nghe' }, st = { notif: typeof Notification !== 'undefined' && Notification.permission === 'granted', mic: false };
-    root.innerHTML = `<div class="lamp"><svg viewBox="-200 -200 400 400" aria-hidden="true"><defs><linearGradient id="arc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe2a6"/><stop offset="1" stop-color="#e48a45"/></linearGradient></defs><circle r="190" fill="none" stroke="#9fb0e8" stroke-opacity=".07"/><circle r="160" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="5"/><circle id="arcP" r="160" fill="none" stroke="url(#arc)" stroke-width="5" stroke-linecap="round" stroke-dasharray="1005" stroke-dashoffset="1005" transform="rotate(-90)" style="transition:stroke-dashoffset 1s linear"/></svg><div class="face"><div class="t">${SLOTS[bk.slot]}</div><div class="s" id="cd">…</div></div></div>
+    root.innerHTML = `<div class="lamp"><svg viewBox="-200 -200 400 400" aria-hidden="true"><defs><linearGradient id="arc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe2a6"/><stop offset="1" stop-color="#e48a45"/></linearGradient></defs><circle r="190" fill="none" style="stroke:var(--ink-3)" stroke-opacity=".12"/><circle r="160" fill="none" style="stroke:var(--ink-3)" stroke-opacity=".16" stroke-width="5"/><circle id="arcP" r="160" fill="none" stroke="url(#arc)" stroke-width="5" stroke-linecap="round" stroke-dasharray="1005" stroke-dashoffset="1005" transform="rotate(-90)" style="transition:stroke-dashoffset 1s linear"/></svg><div class="face"><div class="t">${SLOTS[bk.slot]}</div><div class="s" id="cd">…</div></div></div>
       <div><p class="eyebrow">Phòng chờ · ${dayName(dayOf(bk.at))} · ${bk.minutes || 20} phút</p><h1>${esc(l.name)} sẽ trò chuyện với ${esc(bk.nick)} lúc ${SLOTS[bk.slot]}.</h1>
         <p class="sub">Đến giờ, nút “Vào cuộc gọi” sẽ sáng lên. Không cần nghĩ trước sẽ nói gì – “em mệt quá” cũng là một câu mở đầu rất ổn.</p>
         <div class="checklist">
@@ -691,7 +697,7 @@
   // o: { name, initial, meta, minutes, note (HTML), help: { title, sub, on }, endText, onEnd(dur) }
   function drawCall(o) {
     const root = $('#callRoot'); C.muted = false; C.t0 = 0;
-    root.innerHTML = `<div class="badges"><span class="chip">Không ghi âm</span><span class="chip" id="net"><span class="live" style="background:var(--ok);box-shadow:0 0 0 4px rgba(155,227,184,.18)"></span>Kết nối tốt</span></div>
+    root.innerHTML = `<div class="badges"><span class="chip">Không ghi âm</span><span class="chip" id="net"><span class="live" style="background:var(--ok);box-shadow:0 0 0 4px rgba(var(--ok-rgb),.18)"></span>Kết nối tốt</span></div>
       <div class="ava" aria-hidden="true"><div class="r r1"></div><div class="r r2"></div><div class="r r3"></div><div class="core">${esc(o.initial)}</div></div>
       <div class="nm">${esc(o.name)}</div><div class="meta">${esc(o.meta)}</div>
       <div class="clock" id="clk" aria-live="off">00:00</div><div class="speaking" id="spk" aria-live="polite">Đang kết nối…</div>
@@ -763,7 +769,7 @@
       <p style="font-size:13.5px;margin-top:16px">Nếu bạn hoặc ai đó đang gặp nguy hiểm tới tính mạng, hãy gọi 115 hoặc đến cơ sở y tế gần nhất ngay.</p>
       <div class="m-acts"><button class="btn btn-g" data-close>Quay lại cuộc trò chuyện</button></div>`, c => $('#sup', c).addEventListener('click', async e => {
         const btn = e.currentTarget; btn.disabled = true;
-        const ok = `<div class="sup"><span class="live" style="background:var(--ok);box-shadow:0 0 0 4px rgba(155,227,184,.2)"></span>`;
+        const ok = `<div class="sup"><span class="live" style="background:var(--ok);box-shadow:0 0 0 4px rgba(var(--ok-rgb),.2)"></span>`;
         if (!sb || !bk.id) { $('#supMsg', c).innerHTML = ok + 'Đã báo giám sát viên ca trực. Họ đang tham gia cuộc gọi (bản demo).</div>'; return; }
         const { error } = await sb.from('safety_alerts').insert({ booking_id: bk.id, raised_by: me.user.id, risk: 'Sinh viên bấm "Mình cần giúp ngay" trong cuộc gọi' });
         if (error) { console.error(error); btn.disabled = false; $('#supMsg', c).innerHTML = '<p style="margin-top:10px;color:var(--red)">Chưa gửi được. Hãy gọi 115 nếu bạn đang gặp nguy hiểm.</p>'; return; }
@@ -918,7 +924,7 @@
         onSent();
         const duty = (await sb.rpc('supervisor_on_duty')).data;
         $('#rk', c).hidden = true; $('.field', c).hidden = true; btn.remove();
-        $('#rkMsg', c).innerHTML = `<div class="sup"><span class="live" style="background:var(--ok);box-shadow:0 0 0 4px rgba(155,227,184,.2)"></span>Đã gửi cảnh báo tới giám sát viên.</div>${duty ? '' : '<p style="margin-top:10px;color:var(--red)">Hiện chưa có giám sát viên trong ca trực. Nếu có nguy hiểm tức thời, hãy hướng dẫn bạn ấy gọi 115.</p>'}`;
+        $('#rkMsg', c).innerHTML = `<div class="sup"><span class="live" style="background:var(--ok);box-shadow:0 0 0 4px rgba(var(--ok-rgb),.2)"></span>Đã gửi cảnh báo tới giám sát viên.</div>${duty ? '' : '<p style="margin-top:10px;color:var(--red)">Hiện chưa có giám sát viên trong ca trực. Nếu có nguy hiểm tức thời, hãy hướng dẫn bạn ấy gọi 115.</p>'}`;
       });
     });
   }
