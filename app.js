@@ -323,6 +323,7 @@
     renderAcct(); seenBk = null; renderCta();
     if (me && !active() && was !== me.profile?.status) toast(me.profile?.status === 'pending' ? `Yêu cầu làm ${ROLE[me.request?.requested_role]?.toLowerCase() || 'người lắng nghe'} đang chờ admin duyệt.` : 'Yêu cầu của bạn không được duyệt. Bấm vào tên tài khoản để xem lý do.');
     const v = route().view;
+    if (v === 'book') refreshBook(); // đổi tài khoản trong cùng tab: khung giờ có thể đã đổi
     if (v === 'listen') renderPortal();
     if (v === 'sup') { seenAlerts = null; renderSup(); }
     if (v === 'admin') { seenReq = null; renderAdmin(); }
@@ -464,6 +465,16 @@
     $('#fTopic').innerHTML = TOPICS.map(t => `<button class="chip" role="checkbox" aria-checked="${B.topics.has(t)}" data-t="${esc(t)}">${esc(t)}</button>`).join('');
     $$('#fGender .chip').forEach(c => c.classList.toggle('on', c.dataset.g === B.g));
     $('#fDay').innerHTML = Array.from({ length: DAYS }, (_, d) => `<button class="chip${d === B.day ? ' on' : ''}" data-d="${d}">${cap(dayName(d))}${d === 0 && todayOver() ? ' (đã hết giờ)' : ''}</button>`).join('');
+    drawBook(); refreshBook();
+  }
+  // Khung giờ trên trang có thể đã cũ (người lắng nghe vừa đóng/mở giờ, người khác vừa đặt, hoặc đổi tài khoản
+  // mà không tải lại trang): tải lại từ máy chủ, bỏ chọn giờ không còn trống, vẽ lại lưới.
+  let bookTimer = null;
+  async function refreshBook() {
+    if (!sb) return;
+    await loadLive();
+    if (route().view !== 'book') return;
+    if (B.pick) { const l = L.find(x => x.id === B.pick.id); if (!l || slotsOf(l, B.day)[B.pick.i] !== 'f') B.pick = null; }
     drawBook();
   }
   function pool(scope) {
@@ -505,7 +516,15 @@
     const s = e.target.closest('[data-scope]'); if (s) { B.scope = s.dataset.scope; drawBook(); $('#filters').scrollIntoView({ block: 'nearest' }); return; }
     const c = e.target.closest('[data-pick]'); if (c) { B.pick = { id: c.dataset.pick, i: +c.dataset.i }; drawBook(); }
   });
-  $('#bkBar').addEventListener('click', e => { if (e.target.closest('#bkGo')) confirmBook(); });
+  $('#bkBar').addEventListener('click', async e => {
+    const go = e.target.closest('#bkGo'); if (!go) return;
+    // kiểm tra lại với máy chủ ngay trước khi xác nhận: giờ đã chọn còn mở và còn trống không
+    if (sb && me) {
+      const was = B.pick; go.disabled = true; await refreshBook();
+      if (B.pick !== was) { toast('Giờ bạn chọn vừa được người lắng nghe đóng hoặc đã có người đặt. Hãy chọn giờ khác.'); return; }
+    }
+    confirmBook();
+  });
   function confirmBook() {
     // Luồng người dùng: phải đăng ký/đăng nhập trước khi đặt hẹn
     if (sb && !me) { toast('Đăng nhập hoặc tạo tài khoản để đặt hẹn.'); openAuth('up'); return; }
@@ -531,10 +550,11 @@
           ok.disabled = true; $('#bkMsg', c).textContent = '';
           const { data, error } = await sb.from('bookings').insert({ student_id: me.user.id, listener_id: l.id, nickname: nk, starts_at: d.toISOString(), minutes }).select('id, call_code').single();
           if (error) {
-            const taken = error.code === '23505';
-            $('#bkMsg', c).textContent = taken ? 'Giờ này vừa có người đặt. Hãy chọn giờ khác nhé.' : 'Chưa đặt được hẹn. Kiểm tra mạng rồi thử lại.';
+            const taken = error.code === '23505', closed = error.code === '42501'; // 42501: quyền truy cập chặn vì giờ không còn mở
+            $('#bkMsg', c).textContent = taken ? 'Giờ này vừa có người đặt. Hãy chọn giờ khác nhé.' : closed ? 'Người lắng nghe vừa đóng giờ này. Hãy chọn giờ khác nhé.' : 'Chưa đặt được hẹn. Kiểm tra mạng rồi thử lại.';
             console.error(error); upd();
             if (taken) { live.taken.add(l.id + '|' + d.getTime()); B.pick = null; drawBook(); }
+            if (closed) { B.pick = null; refreshBook(); }
             return;
           }
           id = data.id; code = data.call_code;
@@ -1164,6 +1184,7 @@
     if (prevView === 'listen' && r.view !== 'listen') clearInterval(portalTimer);
     if (prevView === 'sup' && r.view !== 'sup') clearInterval(supTimer);
     if (prevView === 'admin' && r.view !== 'admin') clearInterval(adminTimer);
+    if (prevView === 'book' && r.view !== 'book') clearInterval(bookTimer);
     Player.stop(); closeModal();
     $$('.view').forEach(v => v.hidden = v.dataset.view !== r.view);
     $('#foot').hidden = r.view === 'call';
@@ -1181,7 +1202,7 @@
       document.title = r.prov && PROV[r.prov] ? `${PROV[r.prov].n} – ULISTEN` : r.region && R[r.region] ? `${R[r.region].name} – ULISTEN` : 'ULISTEN – Đường dây ấm tiếng quê';
     } else {
       scrollTo({ top: 0 });
-      if (r.view === 'book') { renderBook(r.prov, r.params); document.title = 'Hẹn người lắng nghe – ULISTEN'; }
+      if (r.view === 'book') { renderBook(r.prov, r.params); clearInterval(bookTimer); bookTimer = setInterval(refreshBook, 60000); document.title = 'Hẹn người lắng nghe – ULISTEN'; }
       if (r.view === 'wait') { renderWait(); document.title = 'Phòng chờ – ULISTEN'; }
       if (r.view === 'call') { renderCall(r.bid, r.as); document.title = 'Đang trò chuyện – ULISTEN'; }
       if (r.view === 'admin') { renderAdmin(); clearInterval(adminTimer); adminTimer = setInterval(() => renderAdmin(false), 30000); document.title = 'Quản trị – ULISTEN'; }
