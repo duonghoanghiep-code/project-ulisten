@@ -180,6 +180,16 @@ assert.ok(users.some(u => u.email === 'nam@x.vn' && u.role === 'listener'));
 assert.equal((await as(ad, `select * from bookings`)).length, (await db.query(`select * from bookings`)).rows.length);
 ok('admin xem được mọi tài khoản (kèm email) và mọi lịch hẹn');
 
+// admin trực thay giám sát viên: vào ca, xử lý cảnh báo; người khác vẫn không làm được
+const [adShift] = await as(ad, `insert into supervisor_shifts (supervisor_id, starts_at, ends_at) values ($1, now(), now() + interval '1 hour') returning id`, [ad]);
+assert.equal((await as(null, `select supervisor_on_duty() as d`))[0].d, true);
+assert.equal((await as(ad, `update safety_alerts set notes = 'Admin xem lại', resolved_by = $1 where id = $2 returning id`, [ad, al.id])).length, 1);
+await fails(as(ln, `insert into supervisor_shifts (supervisor_id, starts_at, ends_at) values ($1, now(), now() + interval '1 hour')`, [ln]), /row-level security/);
+assert.equal((await as(ln, `update safety_alerts set notes = 'x', resolved_by = $1 where id = $2 returning id`, [ln, al.id])).length, 0);
+await db.query(`delete from supervisor_shifts where id = $1`, [adShift.id]);
+await db.query(`update safety_alerts set resolved_by = $1, notes = 'Đã tiếp quản' where id = $2`, [sup, al.id]); // trả lại cho các kiểm tra sau
+ok('admin vào ca và xử lý cảnh báo được; người lắng nghe thì không');
+
 await as(ad, `select admin_set_role($1, 'student')`, [ln]);
 assert.deepEqual(await prof(ln), { role: 'student', status: 'active' });
 assert.equal((await db.query(`select active from listeners where id = $1`, [ln])).rows[0].active, false);
@@ -190,6 +200,17 @@ await fails(as(ad, `select admin_set_role($1, 'listener')`, [s1]), /chưa có h�
 await fails(as(ad, `select admin_set_role($1, 'student')`, [ad]), /chính mình/);
 await fails(as(s1, `select admin_set_role($1, 'admin')`, [s1]), /Chỉ admin/);
 ok('admin gỡ và trả quyền người lắng nghe (giữ hồ sơ); không tự đổi vai trò mình; người khác không gọi được');
+
+// người lắng nghe bị gỡ quyền không tự bật lại hồ sơ, không mở giờ; sinh viên không đặt được với hồ sơ đã ẩn
+await as(ad, `select admin_set_role($1, 'student')`, [ln]);
+assert.equal(await (async () => (await db.query(`select count(*)::int c from availability where listener_id = $1 and starts_at > now()`, [ln])).rows[0].c)(), 0);
+assert.equal((await as(ln, `update listeners set active = true where id = $1 returning id`, [ln])).length, 0);
+assert.equal((await db.query(`select active from listeners where id = $1`, [ln])).rows[0].active, false);
+await fails(as(ln, `insert into availability (listener_id, starts_at) values ($1, $2)`, [ln, t3]), /row-level security/);
+await db.query(`insert into availability (listener_id, starts_at) values ($1, $2)`, [ln, t3]); // giờ cũ còn sót lại
+await fails(as(s1, `insert into bookings (student_id, listener_id, nickname, starts_at) values ($1, $2, 'Lan', $3)`, [s1, ln, t3]), /row-level security/);
+await as(ad, `select admin_set_role($1, 'listener')`, [ln]);
+ok('gỡ quyền người lắng nghe: xoá giờ sắp tới, họ không tự bật lại hồ sơ hay mở giờ, không ai đặt được với hồ sơ đã ẩn');
 
 // ---------- admin xoá tài khoản ----------
 const count = async (sql, p = []) => (await db.query(`select count(*)::int c from ${sql}`, p)).rows[0].c;
