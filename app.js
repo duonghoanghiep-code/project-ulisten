@@ -233,7 +233,7 @@
     $$('#voiceGrid .play.ghost svg').forEach(s => { s.setAttribute('width', 18); s.setAttribute('height', 18); s.setAttribute('fill', 'none'); s.style.stroke = 'var(--ink-3)'; s.setAttribute('stroke-width', '1.7'); });
     // mini map in step 1
     const sv = $('.step-vis.v1 svg'), NS = 'http://www.w3.org/2000/svg';
-    if (!sv.children.length) D.provs.forEach(p => { const u = document.createElementNS(NS, 'use'); u.setAttribute('href', '#p-' + p.k); u.style.fill = p.k === 'hatinh' ? '#ffd892' : p.r === 'trung' ? '#e9a35a' : 'var(--map-dim)'; u.style.stroke = p.r === 'trung' ? '#c9773a' : 'var(--map-stroke)'; u.setAttribute('stroke-width', '.8'); if (p.k === 'hatinh') u.setAttribute('transform', 'translate(0 -6)'); sv.appendChild(u); });
+    if (!sv.children.length) D.provs.forEach(p => { const u = document.createElementNS(NS, 'use'); u.setAttribute('href', '#p-' + p.k); u.style.fill = p.k === 'hatinh' ? 'var(--map-lit-1)' : p.r === 'trung' ? 'var(--map-lit-2)' : 'var(--map-dim)'; u.style.stroke = p.r === 'trung' ? 'var(--map-lit-stroke)' : 'var(--map-stroke)'; u.setAttribute('stroke-width', '.8'); if (p.k === 'hatinh') u.setAttribute('transform', 'translate(0 -6)'); sv.appendChild(u); });
   }
   renderVoices();
 
@@ -452,29 +452,32 @@
       <div class="m-acts">${link && s === 'active' ? `<a class="btn btn-g" href="${link[0]}">${link[1]}</a>` : '<button class="btn btn-g" data-close>Đóng</button>'}<button class="btn btn-a" id="aOut">Đăng xuất</button></div>`,
       c => $('#aOut', c).addEventListener('click', async () => { await sb.auth.signOut(); closeModal(); toast('Đã đăng xuất.'); }));
   }
+  // bấm lại link bản đồ khi địa chỉ đã là #/ban-do thì không có sự kiện đổi trang, nên tự cuộn
+  document.addEventListener('click', e => { const m = e.target.closest('a[href="#/ban-do"]'); if (m && location.hash === '#/ban-do') { e.preventDefault(); document.getElementById('mapBox').scrollIntoView({ behavior: 'smooth' }); } });
   document.addEventListener('click', e => { const s = e.target.closest('[data-scroll]'); if (!s) return; e.preventDefault(); const go = () => document.getElementById(s.dataset.scroll).scrollIntoView({ behavior: 'smooth' }); if (route().view !== 'home' || map.level !== 'country') { nav('#/'); setTimeout(go, 350); } else go(); });
 
   /* ==========================================================================
      BOOKING
      ========================================================================== */
-  const B = { prov: null, scope: 'prov', g: '', topics: new Set(), day: 0, pick: null };
+  const B = { prov: null, scope: 'prov', g: '', topics: new Set(), day: 0, pick: null, step: 1, who: null };
+  // Đặt hẹn theo 3 bước, mỗi màn một câu hỏi: 1 giọng (bộ lọc, ghép nhanh) → 2 người → 3 giờ
   function renderBook(k, params) {
     const p = PROV[k]; B.prov = k;
-    B.scope = params.scope || (listenersIn(k).length ? 'prov' : 'region'); B.pick = null;
+    B.scope = params.scope || (listenersIn(k).length ? 'prov' : 'region'); B.pick = null; B.who = null; B.step = 1;
     B.day = params.d != null && +params.d >= 0 && +params.d < DAYS ? +params.d : todayOver() ? 1 : 0;
     if (params.l) { const l = L.find(x => x.id === params.l); if (l) {
       if (l.prov !== k) B.scope = PROV[l.prov].r === p.r ? 'region' : 'any';
+      B.who = l.id; B.step = 3;
       // không chỉ định giờ → mở ngay ngày rảnh sớm nhất của người này
       if (params.s == null) { const f = earliestAny([l]); if (f) { B.day = f.day; B.pick = { id: l.id, i: f.i }; } }
       else if (slotsOf(l, B.day)[+params.s] === 'f') B.pick = { id: l.id, i: +params.s }; } }
-    $('#bkStep1').textContent = 'Chạm · ' + p.n;
+    $('#bkStep1').textContent = 'Quê · ' + p.n;
     $('#fTopic').innerHTML = TOPICS.map(t => `<button class="chip" role="checkbox" aria-checked="${B.topics.has(t)}" data-t="${esc(t)}">${esc(t)}</button>`).join('');
     $$('#fGender .chip').forEach(c => c.classList.toggle('on', c.dataset.g === B.g));
-    $('#fDay').innerHTML = Array.from({ length: DAYS }, (_, d) => `<button class="chip${d === B.day ? ' on' : ''}" data-d="${d}">${cap(dayName(d))}${d === 0 && todayOver() ? ' (đã hết giờ)' : ''}</button>`).join('');
     drawBook(); refreshBook();
   }
   // Khung giờ trên trang có thể đã cũ (người lắng nghe vừa đóng/mở giờ, người khác vừa đặt, hoặc đổi tài khoản
-  // mà không tải lại trang): tải lại từ máy chủ, bỏ chọn giờ không còn trống, vẽ lại lưới.
+  // mà không tải lại trang): tải lại từ máy chủ, bỏ chọn giờ không còn trống, vẽ lại.
   let bookTimer = null;
   async function refreshBook() {
     if (!sb) return;
@@ -487,40 +490,63 @@
     const p = PROV[B.prov];
     return L.filter(l => scope === 'prov' ? l.prov === B.prov : scope === 'region' ? PROV[l.prov].r === p.r : true);
   }
-  function drawBook() {
-    const p = PROV[B.prov];
-    const opts = [['prov', `Cùng tỉnh · ${p.n}`], ['region', `Cùng miền · ${R[p.r].name}`], ['any', 'Giọng nào cũng được']];
-    $('#fScope').innerHTML = opts.map(([v, t]) => `<button class="opt" role="radio" aria-checked="${B.scope === v}" data-scope="${v}"><span class="rd"></span>${esc(t)}<span class="ct">${pool(v).length} người</span></button>`).join('');
+  const freeOf = (l, d) => slotsOf(l, d).reduce((a, s, i) => s === 'f' ? a.concat(i) : a, []);
+  const whoHtml = l => `<span class="av ${avCls(l.id)}">${l.name.split(' ').pop()[0]}</span><span class="grow"><span class="nm">${esc(l.name)}</span><span class="intro">“${esc(l.intro)}”</span><span class="tags">${scoreTag(l)}<span class="tag">Năm ${l.year}</span><span class="tag">${esc(PROV[l.prov].n)}</span>${l.topics.map(t => `<span class="tag${B.topics.has(t) ? ' hit' : ''}">${esc(t)}</span>`).join('')}</span></span>`;
+  function drawBook(focus) {
+    const p = PROV[B.prov], day = dayName(B.day);
     let list = pool(B.scope).filter(l => !B.g || l.g === B.g);
     const hit = l => l.topics.filter(t => B.topics.has(t)).length;
     list.sort((a, b) => hit(b) - hit(a) || (a.prov === B.prov ? -1 : 0) - (b.prov === B.prov ? -1 : 0));
-    $('.book-head h1').textContent = cap(dayName(B.day)) + ', ai đang trực?';
-    const e = earliest(list, B.day);
-    $('#quick').innerHTML = e ? `${ICON.bolt}<div class="grow"><b>Ghép nhanh: người phù hợp rảnh sớm nhất</b><small>${esc(e.l.name)} · giọng ${esc(PROV[e.l.prov].n)} · ${SLOTS[e.i]} ${dayName(B.day)}</small></div><button class="btn btn-g btn-s" data-pick="${e.l.id}" data-i="${e.i}">Chọn luôn</button>` : `${ICON.bolt}<div class="grow"><b>Chưa có khung giờ trống phù hợp</b><small>Thử mở rộng phạm vi giọng hoặc chọn ngày khác.</small></div>`;
-    const head = `<div class="gr head" role="row"><div class="gh" role="columnheader">Người lắng nghe</div>${SLOTS.map(s => `<div class="gh" role="columnheader">${s}</div>`).join('')}</div>`;
-    const rows = list.map(l => { const sl = slotsOf(l, B.day), picked = B.pick && B.pick.id === l.id;
-      return `<div class="gr${picked ? ' picked' : ''}" role="row"><div class="who" role="rowheader"><span class="av ${avCls(l.id)}">${l.name.split(' ').pop()[0]}</span><div class="grow"><div class="nm">${esc(l.name)}</div><div class="intro">“${esc(l.intro)}”</div><div class="tags">${scoreTag(l)}<span class="tag">Năm ${l.year}</span><span class="tag">${esc(PROV[l.prov].n)}</span>${l.topics.map(t => `<span class="tag${B.topics.has(t) ? ' hit' : ''}">${esc(t)}</span>`).join('')}</div></div></div>` +
-        sl.map((s, i) => { const sel = picked && B.pick.i === i; if (s === 'f') return `<button class="cell ${sel ? 's' : 'f'}" role="gridcell" data-pick="${l.id}" data-i="${i}" aria-pressed="${sel}" aria-label="${esc(l.name)} lúc ${SLOTS[i]}">${sel ? '✓ ' : ''}${SLOTS[i]}</button>`; if (s === 'b') return `<div class="cell b" role="gridcell" aria-label="${SLOTS[i]} đã kín"><span class="slot-m">${SLOTS[i]}&nbsp;</span>kín</div>`; if (s === 'p') return `<div class="cell o past" role="gridcell" aria-label="${SLOTS[i]} đã qua">đã qua</div>`; return `<div class="cell o" role="gridcell">–</div>`; }).join('') + `</div>`; }).join('');
-    const wider = B.scope === 'prov' ? pool('region').length - pool('prov').length : B.scope === 'region' ? pool('any').length - pool('region').length : 0;
-    const more = wider > 0 ? `<div class="more"><span>${wider} người khác ${B.scope === 'prov' ? 'ở ' + R[p.r].name : 'ở các miền khác'}</span><button data-scope="${B.scope === 'prov' ? 'region' : 'any'}">Mở rộng để xem thêm khung giờ →</button></div>` : '';
-    $('#grid').innerHTML = list.length ? head + rows + more : `<div class="none">Không có ai khớp bộ lọc. <button class="chip" data-scope="any" style="margin-left:8px">Xem tất cả người lắng nghe</button></div>`;
+    if (B.step === 3 && !L.some(x => x.id === B.who)) { B.step = 2; B.pick = null; }
+    $('#book').dataset.wz = B.step;
+    $$('#book .stepper li').forEach(li => { const s = +li.dataset.s; li.className = s < B.step ? 'is-done' : s === B.step ? 'on' : ''; li.toggleAttribute('aria-current', s === B.step); $('.n', li).textContent = s < B.step ? '✓' : s; });
+    $('#fDay').innerHTML = Array.from({ length: DAYS }, (_, d) => `<button class="chip${d === B.day ? ' on' : ''}" data-d="${d}" aria-pressed="${d === B.day}">${cap(dayName(d))}${d === 0 && todayOver() ? ' (đã hết giờ)' : ''}</button>`).join('');
+    if (B.step === 1) {
+      const opts = [['prov', `Cùng tỉnh · ${p.n}`], ['region', `Cùng miền · ${R[p.r].name}`], ['any', 'Giọng nào cũng được']];
+      $('#fScope').innerHTML = opts.map(([v, t]) => `<button class="opt" role="radio" aria-checked="${B.scope === v}" data-scope="${v}"><span class="rd"></span>${esc(t)}<span class="ct">${pool(v).length} người</span></button>`).join('');
+      const e = earliestAny(list);
+      $('#quick').innerHTML = e ? `${ICON.bolt}<div class="grow"><b>Ghép nhanh: người phù hợp rảnh sớm nhất</b><small>${esc(e.l.name)} · giọng ${esc(PROV[e.l.prov].n)} · ${SLOTS[e.i]} ${dayName(e.day)}</small></div><button class="btn btn-g btn-s" data-pick="${e.l.id}" data-i="${e.i}" data-day="${e.day}">Chọn luôn</button>` : `${ICON.bolt}<div class="grow"><b>Chưa có khung giờ trống phù hợp</b><small>Thử mở rộng phạm vi giọng hoặc bỏ bớt bộ lọc.</small></div>`;
+      $('#bkQ').textContent = 'Bạn muốn nghe giọng thế nào?';
+      $('#bkSub').textContent = 'Chọn kiểu giọng và người bạn thấy dễ mở lòng – hoặc ghép nhanh với người rảnh sớm nhất.';
+    } else if (B.step === 2) {
+      $('#bkQ').textContent = `Ai sẽ lắng nghe bạn ${day}?`;
+      $('#bkSub').textContent = list.length ? `${list.length} người hợp với lựa chọn của bạn. Chọn một người để xem giờ còn trống.` : 'Chưa có ai khớp lựa chọn của bạn.';
+      const cards = list.map(l => { const fr = freeOf(l, B.day);
+        return `<button class="lc card" data-who="${l.id}"${fr.length ? '' : ' aria-disabled="true"'}>${whoHtml(l)}<span class="lc-free">${fr.length ? `<b>${fr.length} giờ trống</b><small>sớm nhất ${SLOTS[fr[0]]}</small>` : `<small>Hết giờ trống ${day}</small>`}</span></button>`; }).join('');
+      const wider = B.scope === 'prov' ? pool('region').length - pool('prov').length : B.scope === 'region' ? pool('any').length - pool('region').length : 0;
+      const more = wider > 0 ? `<div class="more"><span>${wider} người khác ${B.scope === 'prov' ? 'ở ' + R[p.r].name : 'ở các miền khác'}</span><button data-scope="${B.scope === 'prov' ? 'region' : 'any'}">Mở rộng để xem thêm →</button></div>` : '';
+      $('#grid').innerHTML = list.length ? `<div class="lcs">${cards}</div>${more}` : `<div class="none">Không có ai khớp bộ lọc. <button class="chip" data-scope="any" style="margin-left:8px">Xem tất cả người lắng nghe</button></div>`;
+    } else {
+      const l = L.find(x => x.id === B.who), sl = slotsOf(l, B.day);
+      $('#bkQ').textContent = 'Mấy giờ thì tiện cho bạn?';
+      $('#bkSub').textContent = 'Mỗi cuộc gọi 15, 20 hoặc 30 phút – bạn chọn khi xác nhận.';
+      const cells = sl.map((s, i) => { const sel = B.pick && B.pick.id === l.id && B.pick.i === i;
+        if (s === 'f') return `<button class="cell ${sel ? 's' : 'f'}" data-pick="${l.id}" data-i="${i}" aria-pressed="${sel}" aria-label="${esc(l.name)} lúc ${SLOTS[i]}">${sel ? '✓ ' : ''}${SLOTS[i]}</button>`;
+        const why = s === 'b' ? 'đã kín' : s === 'p' ? 'đã qua' : 'không trực';
+        return `<div class="cell ${s === 'b' ? 'b' : 'o'}${s === 'p' ? ' past' : ''}" aria-label="${SLOTS[i]} ${why}">${SLOTS[i]}<small>${why}</small></div>`; }).join('');
+      $('#grid').innerHTML = `<div class="who-pick card">${whoHtml(l)}<button class="lnk" data-step="2">Đổi người</button></div><div class="slots">${cells}</div>${sl.includes('f') ? '' : `<p class="none">${esc(l.name)} không còn giờ trống ${day}. Chọn ngày khác ở trên hoặc <button class="lnk" data-step="2">chọn người khác</button>.</p>`}`;
+    }
     drawBar();
+    if (focus) { scrollTo({ top: 0 }); $('#bkQ').focus({ preventScroll: true }); }
   }
   function drawBar() {
-    const bar = $('#bkBar'); if (!B.pick) { bar.hidden = true; return; }
+    const bar = $('#bkBar'); if (!B.pick || B.step !== 3) { bar.hidden = true; return; }
     const l = L.find(x => x.id === B.pick.id);
     bar.innerHTML = `<span class="av ${avCls(l.id)}" style="width:46px;height:46px;font-size:18px">${l.name.split(' ').pop()[0]}</span><div class="grow"><b>${esc(l.name)} · giọng ${esc(PROV[l.prov].n)} · ${SLOTS[B.pick.i]} ${dayName(B.day)}</b><small>Gọi ngay trên web. Đến giờ, trang sẽ báo để bạn bấm “Vào cuộc gọi” – không cần số điện thoại.</small></div><button class="btn btn-a" id="bkGo">Tiếp tục</button>`;
     bar.hidden = false;
   }
-  $('#filters').addEventListener('click', e => {
-    const s = e.target.closest('[data-scope]'); if (s) { B.scope = s.dataset.scope; drawBook(); return; }
-    const g = e.target.closest('[data-g]'); if (g) { B.g = g.dataset.g; $$('#fGender .chip').forEach(c => c.classList.toggle('on', c === g)); drawBook(); return; }
-    const t = e.target.closest('[data-t]'); if (t) { const v = t.dataset.t; B.topics.has(v) ? B.topics.delete(v) : B.topics.add(v); t.setAttribute('aria-checked', B.topics.has(v)); drawBook(); return; }
-    const d = e.target.closest('[data-d]'); if (d) { B.day = +d.dataset.d; B.pick = null; $$('#fDay .chip').forEach(c => c.classList.toggle('on', c === d)); drawBook(); }
-  });
-  $('.book-main').addEventListener('click', e => {
-    const s = e.target.closest('[data-scope]'); if (s) { B.scope = s.dataset.scope; drawBook(); $('#filters').scrollIntoView({ block: 'nearest' }); return; }
-    const c = e.target.closest('[data-pick]'); if (c) { B.pick = { id: c.dataset.pick, i: +c.dataset.i }; drawBook(); }
+  $('#book').addEventListener('click', e => {
+    const t0 = e.target;
+    if (t0.closest('#bkBar')) return; // nút Tiếp tục có xử lý riêng bên dưới
+    const s = t0.closest('[data-scope]'); if (s) { B.scope = s.dataset.scope; drawBook(); return; }
+    const g = t0.closest('[data-g]'); if (g) { B.g = g.dataset.g; $$('#fGender .chip').forEach(c => c.classList.toggle('on', c === g)); drawBook(); return; }
+    const t = t0.closest('[data-t]'); if (t) { const v = t.dataset.t; B.topics.has(v) ? B.topics.delete(v) : B.topics.add(v); t.setAttribute('aria-checked', B.topics.has(v)); drawBook(); return; }
+    const d = t0.closest('[data-d]'); if (d) { B.day = +d.dataset.d; B.pick = null; drawBook(); return; }
+    const w = t0.closest('[data-who]'); if (w) { if (w.getAttribute('aria-disabled') === 'true') return; B.who = w.dataset.who; B.pick = null; B.step = 3; drawBook(true); return; }
+    const c = t0.closest('[data-pick]'); if (c) { const jump = B.step !== 3; if (c.dataset.day != null) B.day = +c.dataset.day; B.who = c.dataset.pick; B.pick = { id: c.dataset.pick, i: +c.dataset.i }; B.step = 3; drawBook(jump); return; }
+    const st = t0.closest('[data-step]'); if (st) { B.step = +st.dataset.step; B.pick = null; drawBook(true); return; }
+    if (t0.closest('#bkNext')) { B.step = 2; drawBook(true); return; }
+    if (t0.closest('#bkBack')) { if (B.step > 1) { B.step--; B.pick = null; drawBook(true); } else nav(`#/ban-do/${PROV[B.prov].r}/${B.prov}`); }
   });
   $('#bkBar').addEventListener('click', async e => {
     const go = e.target.closest('#bkGo'); if (!go) return;
@@ -1193,12 +1219,19 @@
     if (prevView === 'book' && r.view !== 'book') clearInterval(bookTimer);
     Player.stop(); closeModal();
     $$('.view').forEach(v => v.hidden = v.dataset.view !== r.view);
+    document.body.dataset.view = r.view;
+    // thanh tab dưới trên điện thoại: đánh dấu mục đang mở
+    $$('.tabbar a').forEach(t => t.toggleAttribute('aria-current', t.dataset.tab === (r.view === 'wait' ? 'wait' : r.view === 'home' ? (r.map ? 'map' : 'home') : '')));
+    $$('.tabbar a[aria-current]').forEach(t => t.setAttribute('aria-current', 'page'));
     $('#foot').hidden = r.view === 'call';
     $('#bkBar').hidden = true;
     if (r.view === 'home') {
       const explore = !!(r.map && (r.region || r.prov));
       hero.classList.toggle('explore', explore);
-      if (prevView !== 'home' || explore) scrollTo({ top: 0, behavior: prevView === 'home' ? 'smooth' : 'auto' });
+      document.body.dataset.view = explore ? 'explore' : 'home';
+      // #/ban-do (nút Bắt đầu, Chọn quê của mình, tab Tìm giọng quê): kéo tới bản đồ
+      if (r.map && !explore) requestAnimationFrame(() => document.getElementById('mapBox').scrollIntoView({ behavior: prevView === 'home' ? 'smooth' : 'auto' }));
+      else if (prevView !== 'home' || explore) scrollTo({ top: 0, behavior: prevView === 'home' ? 'smooth' : 'auto' });
       requestAnimationFrame(() => {
         if (r.prov && PROV[r.prov]) { map.go('province', r.prov, { animate: prevView === 'home' }); renderProvPanel(r.prov); }
         else if (r.region && R[r.region]) { map.go('region', r.region, { animate: prevView === 'home' }); renderRegionPanel(r.region); }

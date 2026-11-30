@@ -5,11 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>ULISTEN – Đường dây ấm tiếng quê</title>
   <meta name="description" content="Đường xa chưa thể về nhà, gọi nghe chất giọng chan hòa tiếng quê. Đường dây ấm tiếng quê: chọn quê, hẹn giờ, trò chuyện ngay trên web.">
-  <meta name="theme-color" content="#0c1236">
+  <meta name="theme-color" content="#0b0e24">
   <meta property="og:title" content="ULISTEN – Đường dây ấm tiếng quê">
   <meta property="og:description" content="When home is out of reach, call someone who sounds like it.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="preload" href="lexend-vietnamese-300-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=Fraunces:ital,opsz,wght@0,9..144,400..600;1,9..144,400..600&display=swap">
   <link rel="stylesheet" href="style.css">
   <script>
     /* Chọn chế độ sáng/tối trước khi vẽ trang (tránh nháy màu): lựa chọn đã lưu, nếu chưa có thì theo cài đặt máy */
@@ -18,7 +20,7 @@
       var mq = window.matchMedia && matchMedia('(prefers-color-scheme: light)');
       function apply(t) {
         document.documentElement.dataset.theme = t;
-        var m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t === 'light' ? '#fbf6ee' : '#0c1236';
+        var m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t === 'light' ? '#f3ece0' : '#0b0e24';
       }
       apply(saved === 'light' || saved === 'dark' ? saved : mq && mq.matches ? 'light' : 'dark');
       if (mq && mq.addEventListener) mq.addEventListener('change', function (e) {
@@ -158,24 +160,33 @@
 
 <!-- ============ BOOKING ============ -->
 <section class="view" data-view="book" hidden>
-  <div class="wrap book">
-    <ol class="stepper" aria-label="Các bước">
-      <li class="is-done"><span class="n">✓</span><span id="bkStep1">Chạm</span></li>
-      <li class="on" aria-current="step"><span class="n">2</span>Hẹn</li>
-      <li><span class="n">3</span>Trò chuyện</li>
-    </ol>
-    <aside class="filters card" id="filters">
-      <div class="fg"><p class="lb">Giọng người lắng nghe</p><div id="fScope" role="radiogroup"></div></div>
-      <div class="fg"><p class="lb">Người lắng nghe là</p><div class="chips" id="fGender" role="radiogroup">
-        <button class="chip on" data-g="">Ai cũng được</button><button class="chip" data-g="f">Một chị</button><button class="chip" data-g="m">Một anh</button></div></div>
-      <div class="fg"><p class="lb">Bạn muốn nói về <span>(không bắt buộc)</span></p><div class="chips" id="fTopic"></div></div>
-      <div class="fg"><p class="lb">Ngày</p><div class="chips" id="fDay"></div></div>
-    </aside>
-    <div class="book-main">
-      <div class="book-head"><h1>Tối nay, ai đang trực?</h1><p>Bấm vào một ô trống để chọn người và giờ. Bạn chọn thời lượng 15, 20 hoặc 30 phút khi xác nhận.</p></div>
+  <div class="wrap book" id="book" data-wz="1">
+    <div class="wz-top">
+      <button class="wz-back" id="bkBack" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg><span>Quay lại</span></button>
+      <ol class="stepper" aria-label="Các bước đặt hẹn">
+        <li data-s="1"><span class="n">1</span>Giọng</li>
+        <li data-s="2"><span class="n">2</span>Người</li>
+        <li data-s="3"><span class="n">3</span>Giờ</li>
+      </ol>
+    </div>
+    <div class="wz-q">
+      <p class="eyebrow" id="bkStep1">Quê của bạn</p>
+      <h1 id="bkQ" tabindex="-1">Bạn muốn nghe giọng thế nào?</h1>
+      <p id="bkSub"></p>
+    </div>
+    <div class="wz-s1">
       <div class="quick" id="quick"></div>
-      <div class="grid" id="grid" role="grid" aria-label="Người lắng nghe và khung giờ"></div>
-      <div class="glegend"><span><i class="lg-f"></i>Còn trống</span><span><i class="lg-b"></i>Đã kín</span><span><i class="lg-s"></i>Bạn đã chọn</span><span>– không trực giờ này</span></div>
+      <div class="filters card" id="filters">
+        <div class="fg"><p class="lb">Giọng người lắng nghe</p><div id="fScope" role="radiogroup"></div></div>
+        <div class="fg"><p class="lb">Người lắng nghe là</p><div class="chips" id="fGender" role="radiogroup">
+          <button class="chip on" data-g="">Ai cũng được</button><button class="chip" data-g="f">Một chị</button><button class="chip" data-g="m">Một anh</button></div></div>
+        <div class="fg"><p class="lb">Bạn muốn nói về <span>(không bắt buộc)</span></p><div class="chips" id="fTopic"></div></div>
+      </div>
+      <div class="wz-next"><button class="btn btn-a" id="bkNext" type="button">Xem ai đang trực<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
+    </div>
+    <div class="book-main">
+      <div class="chips days" id="fDay" role="group" aria-label="Chọn ngày"></div>
+      <div id="grid"></div>
     </div>
     <div class="bar" id="bkBar" hidden></div>
   </div>
@@ -212,6 +223,12 @@
 </section>
 
 </main>
+
+<nav class="tabbar" aria-label="Điều hướng nhanh">
+  <a href="#/" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-6.5 8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg><span>Trang chủ</span></a>
+  <a href="#/ban-do" data-tab="map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg><span>Tìm giọng quê</span></a>
+  <a href="#/phong-cho" data-tab="wait"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="2.5"/><path d="M8 3.5v4M16 3.5v4M4 10h16"/></svg><span>Lịch hẹn</span></a>
+</nav>
 
 <footer class="foot" id="foot">
   <span><b>ULISTEN</b> · Đội thi Homies · Trường Đại học Ngoại ngữ – ĐHQGHN</span>
