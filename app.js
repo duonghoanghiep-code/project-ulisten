@@ -642,7 +642,7 @@
       twoMin: 'Còn khoảng 2 phút – bạn có thể hẹn lần sau.',
       note: `<div class="row">${ICON.shield}<div><b style="font-weight:400">Ca trực có giám sát</b><div style="font-size:13px;color:var(--ink-3)" id="duty">${sb ? 'Đang kiểm tra ca trực…' : 'Giám sát viên đang sẵn sàng'}</div></div></div><hr><p>Bạn có thể dừng bất cứ lúc nào. Không cần giải thích.</p><p>Cuộc gọi chỉ có giọng nói – không bật camera.</p>`,
       endText: `Bạn có thể hẹn lại ${esc(l.name)} bất cứ tối nào.`,
-      onEnd: dur => { store.set('lastCall', { lid: l.id, prov: bk.prov, dur }); store.del('booking'); nav('#/xong'); },
+      onEnd: dur => { store.set('lastCall', { lid: l.id, prov: bk.prov, dur, bid: bk.id }); store.del('booking'); nav('#/xong'); },
       help: { title: 'Mình cần giúp ngay', sub: 'Nối giám sát viên · số khẩn cấp 115', on: () => modal(`<p class="eyebrow" style="color:var(--red)">Cần giúp ngay</p><h3 id="modalTitle">Bạn không phải ở một mình với chuyện này.</h3>
       <a class="btn btn-a" href="tel:115" style="width:100%;margin-top:6px;background:var(--end);color:#fff;box-shadow:none">Gọi cấp cứu 115</a>
       <button class="btn btn-g" id="sup" style="width:100%;margin-top:10px">Nối với giám sát viên ca trực</button>
@@ -662,15 +662,33 @@
 
   /* ---------- after call ---------- */
   function renderDone() {
-    const lc = store.get('lastCall') || {}, l = L.find(x => x.id === lc.lid) || L[0] || { id: lc.lid, name: 'người lắng nghe', prov: lc.prov };
-    const opts = [['Nặng lòng hơn', '−2'], ['Hơi nặng', '−1'], ['Như cũ', '0'], ['Nhẹ hơn', '+1'], ['Nhẹ lòng nhiều', '+2']];
+    const lc = store.get('lastCall') || {}, l = L.find(x => x.id === lc.lid) || { id: lc.lid, name: 'người lắng nghe', prov: lc.prov };
+    const opts = [['Nặng lòng hơn', -2], ['Hơi nặng', -1], ['Như cũ', 0], ['Nhẹ hơn', 1], ['Nhẹ lòng nhiều', 2]];
+    const stars = (id, label) => `<div class="rate"><p class="lb" id="${id}L">${label}</p><div class="chips" id="${id}" role="radiogroup" aria-labelledby="${id}L">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="chip" role="radio" aria-checked="false" data-v="${n}" aria-label="${n} trên 5">${'★'.repeat(n)}</button>`).join('')}</div></div>`;
+    const canSave = !!(sb && me && lc.bid);
     $('#doneRoot').innerHTML = `<p class="eyebrow">Cảm ơn bạn đã ở đây tối nay</p><h1>Sau cuộc trò chuyện với ${esc(l.name)}, bạn thấy thế nào?</h1>
-      <div class="scale" role="group" aria-label="Cảm nhận sau cuộc gọi">${opts.map(([t, v]) => `<button aria-pressed="false" data-v="${v}"><b>${v}</b>${t}</button>`).join('')}</div>
-      <p style="font-size:13px;color:var(--ink-3)">Câu trả lời ẩn danh, chỉ dùng để cải thiện dịch vụ.</p>
+      <div class="scale" role="radiogroup" aria-label="Cảm nhận sau cuộc gọi">${opts.map(([t, v]) => `<button role="radio" aria-checked="false" aria-pressed="false" data-v="${v}"><b>${v > 0 ? '+' + v : v < 0 ? '−' + -v : v}</b>${t}</button>`).join('')}</div>
+      ${stars('rExp', 'Trải nghiệm cuộc gọi')}${stars('rLis', 'Bạn thấy ' + esc(l.name) + ' lắng nghe thế nào?')}
+      <div class="field" style="max-width:520px;margin:18px auto 0;text-align:left"><label for="rCmt">Điều bạn muốn nhắn ULISTEN (không bắt buộc)</label><textarea id="rCmt" maxlength="1000"></textarea></div>
       <label class="check"><input type="checkbox" id="ucare"><span>Mình muốn được giới thiệu tới <b>chuyên gia đối tác</b> để trò chuyện sâu hơn với chuyên gia.</span></label>
-      <div class="m-acts" style="justify-content:center;max-width:520px;margin:20px auto 0"><a class="btn btn-a" href="#/hen/${l.prov}?l=${l.id}">Hẹn lần sau</a><a class="btn btn-g" href="#/">Về trang chủ</a></div>`;
-    $$('.scale button').forEach(b => b.addEventListener('click', () => { $$('.scale button').forEach(x => x.setAttribute('aria-pressed', x === b)); toast('Cảm ơn bạn đã chia sẻ.'); }));
-    $('#ucare').addEventListener('change', e => e.target.checked && toast('Chuyên gia đối tác sẽ liên hệ qua ULISTEN trong giờ hành chính.'));
+      <p style="font-size:13px;color:var(--ink-3)">${canSave ? 'Người lắng nghe không xem được câu trả lời của bạn, chỉ thấy điểm trung bình. Câu trả lời dùng để cải thiện dịch vụ.' : 'Câu trả lời ẩn danh, chỉ dùng để cải thiện dịch vụ.'}</p>
+      <p id="rMsg" role="status" style="font-size:14px;min-height:1em"></p>
+      <div class="m-acts" style="justify-content:center;max-width:520px;margin:12px auto 0"><button class="btn btn-a" id="rGo">Gửi đánh giá</button><a class="btn btn-g" href="#/hen/${l.prov}?l=${l.id}">Hẹn lần sau</a><a class="btn btn-g" href="#/">Về trang chủ</a></div>`;
+    const root = $('#doneRoot'), pick1 = id => +(picked($('#' + id, root))[0] || 0) || null;
+    $$('.scale button', root).forEach(b => b.addEventListener('click', () => $$('.scale button', root).forEach(x => { x.setAttribute('aria-pressed', x === b); x.setAttribute('aria-checked', x === b); })));
+    ['rExp', 'rLis'].forEach(id => chipPick($('#' + id, root), false));
+    $('#rGo', root).addEventListener('click', async e => {
+      const mood = $('.scale [aria-pressed="true"]', root), row = { experience: pick1('rExp'), listener_score: pick1('rLis'), mood: mood ? +mood.dataset.v : null, wants_referral: $('#ucare', root).checked, comment: $('#rCmt', root).value.trim() || null };
+      if (row.experience == null && row.listener_score == null && row.mood == null && !row.wants_referral && !row.comment) { $('#rMsg', root).textContent = 'Chọn ít nhất một câu trả lời nhé.'; return; }
+      const btn = e.currentTarget; btn.disabled = true;
+      if (canSave) {
+        const { error } = await sb.from('ratings').insert({ booking_id: lc.bid, student_id: me.user.id, ...row });
+        if (error && error.code !== '23505') { console.error(error); btn.disabled = false; $('#rMsg', root).textContent = 'Chưa gửi được. Kiểm tra mạng rồi thử lại.'; return; }
+        if (error) { $('#rMsg', root).textContent = 'Bạn đã đánh giá cuộc gọi này rồi. Cảm ơn bạn!'; btn.remove(); return; }
+      }
+      btn.remove(); store.del('lastCall');
+      $('#rMsg', root).textContent = row.wants_referral ? 'Cảm ơn bạn! Chuyên gia đối tác sẽ liên hệ qua ULISTEN trong giờ hành chính.' : 'Cảm ơn bạn đã chia sẻ.';
+    });
   }
 
   /* ==========================================================================

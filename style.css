@@ -434,6 +434,7 @@ button.vc:hover{border-color:var(--line-2);transform:translateY(-2px)}
 .scale button[aria-pressed=true]{border-color:var(--amb-line);background:var(--amb-soft);color:var(--amb-l)}
 .scale b{display:block;font-size:22px;font-weight:200;margin-bottom:4px}
 .done .check{justify-content:center;text-align:left;max-width:520px;margin:18px auto}
+.done .rate{margin:22px auto 0} .done .rate .chips{justify-content:center} .done .rate .chip{letter-spacing:1px;color:var(--amb-l)}
 
 /* ---------- responsive ---------- */
 @media (max-width:1180px){
