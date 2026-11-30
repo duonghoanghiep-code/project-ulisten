@@ -25,6 +25,7 @@
   </nav>
   <div class="top-r">
     <span class="chip status" id="statusChip"><span class="live"></span><span>Tối nay mở 20:00 – 23:00</span></span>
+    <button class="btn btn-g btn-s" id="acct" hidden>Đăng nhập</button>
     <a class="btn btn-a btn-s" href="#/ban-do" id="ctaTop">Bắt đầu</a>
   </div>
 </header>
@@ -147,10 +148,10 @@
       <div class="fg"><p class="lb">Người lắng nghe là</p><div class="chips" id="fGender" role="radiogroup">
         <button class="chip on" data-g="">Ai cũng được</button><button class="chip" data-g="f">Một chị</button><button class="chip" data-g="m">Một anh</button></div></div>
       <div class="fg"><p class="lb">Bạn muốn nói về <span>(không bắt buộc)</span></p><div class="chips" id="fTopic"></div></div>
-      <div class="fg"><p class="lb">Ngày</p><div class="chips" id="fDay"><button class="chip on" data-d="0">Tối nay</button><button class="chip" data-d="1">Tối mai</button></div></div>
+      <div class="fg"><p class="lb">Ngày</p><div class="chips" id="fDay"></div></div>
     </aside>
     <div class="book-main">
-      <div class="book-head"><h1>Tối nay, ai đang trực?</h1><p>Bấm vào một ô trống để chọn người và giờ. Mỗi cuộc trò chuyện khoảng 20 phút.</p></div>
+      <div class="book-head"><h1>Tối nay, ai đang trực?</h1><p>Bấm vào một ô trống để chọn người và giờ. Bạn chọn thời lượng 15, 20 hoặc 30 phút khi xác nhận.</p></div>
       <div class="quick" id="quick"></div>
       <div class="grid" id="grid" role="grid" aria-label="Người lắng nghe và khung giờ"></div>
       <div class="glegend"><span><i class="lg-f"></i>Còn trống</span><span><i class="lg-b"></i>Đã kín</span><span><i class="lg-s"></i>Bạn đã chọn</span><span>– không trực giờ này</span></div>
@@ -169,6 +170,16 @@
   <div class="call" id="callRoot"></div>
 </section>
 
+<!-- ============ LISTENER PORTAL ============ -->
+<section class="view" data-view="listen" hidden>
+  <div class="wrap lp" id="lpRoot"></div>
+</section>
+
+<!-- ============ SUPERVISOR ============ -->
+<section class="view" data-view="sup" hidden>
+  <div class="wrap lp" id="supRoot"></div>
+</section>
+
 <!-- ============ AFTER CALL ============ -->
 <section class="view" data-view="done" hidden>
   <div class="wrap done" id="doneRoot"></div>
@@ -183,6 +194,7 @@
 <div class="modal" id="modal" hidden><div class="modal-bg" data-close></div><div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="map-data.js"></script>
 <script src="data.js"></script>
 <script src="map.js"></script>

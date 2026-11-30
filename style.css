@@ -341,8 +341,26 @@ button.vc:hover{border-color:var(--line-2);transform:translateY(-2px)}
 .modal-card .x:hover{background:var(--surf-2);color:var(--ink-1)}
 .field{margin:18px 0}
 .field label{display:block;font-size:14px;margin-bottom:8px;color:var(--ink-2)}
-.field input[type=text]{width:100%;height:50px;border-radius:14px;border:1px solid var(--line-2);background:rgba(255,255,255,.06);padding:0 16px;font-size:16px;outline:0;transition:border-color .2s,box-shadow .2s}
-.field input[type=text]:focus{border-color:var(--amb-line);box-shadow:0 0 0 4px rgba(248,184,102,.1)}
+.field input{width:100%;height:50px;border-radius:14px;border:1px solid var(--line-2);background:rgba(255,255,255,.06);padding:0 16px;font-size:16px;outline:0;transition:border-color .2s,box-shadow .2s}
+.field textarea{width:100%;min-height:90px;border-radius:14px;border:1px solid var(--line-2);background:rgba(255,255,255,.06);padding:12px 16px;font:inherit;font-size:15px;color:inherit;outline:0;resize:vertical}
+.field textarea:focus{border-color:var(--amb-line);box-shadow:0 0 0 4px rgba(248,184,102,.1)}
+/* trang người lắng nghe */
+.lp{max-width:1100px}
+.lp h1{font-size:clamp(28px,2.6vw,36px)}
+.lp h2{font-size:20px;margin:36px 0 12px}
+.lp .sub{color:var(--ink-3);font-size:14.5px;margin:4px 0 0}
+.lp .row2{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.lp .row2 input{height:44px;border-radius:12px;border:1px solid var(--line-2);background:rgba(255,255,255,.06);padding:0 14px;font-size:15px;color:inherit;width:200px;text-transform:uppercase}
+.lp .li .chip{white-space:nowrap}
+.cell.off{border-style:dashed;color:#6c76a8}
+/* trang giám sát */
+.sup-al{padding:18px 20px;margin-bottom:12px;border-color:rgba(255,156,138,.45)}
+.sup-al.done{border-color:var(--line);opacity:.8}
+.risk{font-size:16px;color:var(--ink);margin:10px 0;line-height:1.5}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;font-size:13.5px;margin:0}
+.kv dt{color:var(--ink-3)} .kv dd{margin:0;color:var(--ink-2);overflow-wrap:anywhere}
+@media (min-width:861px){.lp .gr{grid-template-columns:minmax(150px,1fr) repeat(6,minmax(64px,1fr))}}
+.field input:focus{border-color:var(--amb-line);box-shadow:0 0 0 4px rgba(248,184,102,.1)}
 .field small{display:block;margin-top:6px;font-size:12.5px;color:var(--ink-3)}
 .check{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:var(--ink-2);line-height:1.6;cursor:pointer;margin:12px 0}
 .check input{appearance:none;width:22px;height:22px;border-radius:7px;border:1.5px solid var(--ink-3);flex:none;margin-top:1px;display:grid;place-content:center;cursor:pointer;transition:background .2s,border-color .2s}
@@ -416,6 +434,7 @@ button.vc:hover{border-color:var(--line-2);transform:translateY(-2px)}
 .scale button[aria-pressed=true]{border-color:var(--amb-line);background:var(--amb-soft);color:var(--amb-l)}
 .scale b{display:block;font-size:22px;font-weight:200;margin-bottom:4px}
 .done .check{justify-content:center;text-align:left;max-width:520px;margin:18px auto}
+.done .rate{margin:22px auto 0} .done .rate .chips{justify-content:center} .done .rate .chip{letter-spacing:1px;color:var(--amb-l)}
 
 /* ---------- responsive ---------- */
 @media (max-width:1180px){
@@ -433,6 +452,8 @@ button.vc:hover{border-color:var(--line-2);transform:translateY(-2px)}
   :root{--top-h:64px}
   .top{gap:12px}
   .top .status span:last-child{display:none} .top .status{padding:8px}
+  .top-r{gap:8px} .top-r .btn-s{padding:0 12px;font-size:13.5px}
+  #acct{max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .hero{height:auto;min-height:0;max-height:none;padding-top:var(--top-h);display:flex;flex-direction:column}
   .hero-copy{position:relative;left:auto;top:auto;width:auto;padding:22px var(--gut) 0}
   .hero h1{font-size:34px}

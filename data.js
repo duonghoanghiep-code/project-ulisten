@@ -3,6 +3,16 @@
    Nhóm chỉ cần sửa file này để cập nhật tiếng quê, người lắng nghe, câu nói chung.
    ========================================================================== */
 
+/* Kết nối Supabase (xem supabase/SETUP-SUPABASE.md). Để trống thì web chạy như bản demo, không có đăng nhập.
+   url: chỉ địa chỉ dự án, không kèm /rest/v1. anonKey: khoá "Publishable" (sb_publishable_…) hoặc "anon" cũ – được phép công khai.
+   KHÔNG dán khoá "Secret" (sb_secret_…) hay service_role vào file này. */
+window.SUPABASE = { url: 'https://vjpcraxdikwpptxhxlfq.supabase.co', anonKey: 'sb_publishable_uHL3-MX2J92wVKox00LpKQ_b_iWMI61' };
+
+/* Máy chủ giúp hai trình duyệt tìm đường nối cuộc gọi. STUN công khai đủ cho phần lớn mạng.
+   Mạng chặn (một số mạng di động, Wi-Fi công ty) cần thêm máy chủ TURN, ví dụ:
+   { urls: 'turn:turn.example.com:3478', username: '...', credential: '...' } */
+window.ICE_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+
 /* Câu nói chung đã thu âm bằng nhiều giọng tỉnh.
    TODO(nhóm): thay bằng đúng câu nhóm đã thu. */
 window.COMMON_LINE = 'Chào em!';

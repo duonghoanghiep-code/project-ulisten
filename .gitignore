@@ -1,0 +1,4 @@
+# tạo ra khi chạy supabase/test-schema.mjs
+node_modules/
+supabase/package.json
+supabase/package-lock.json
