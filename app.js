@@ -4,7 +4,9 @@
 (function () {
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const D = window.VN_MAP, PROV = {}; D.provs.forEach(p => PROV[p.k] = p);
-  const R = window.REGIONS, L = window.LISTENERS, SLOTS = window.SLOTS;
+  // LIVE: có cấu hình Supabase → người lắng nghe, khung giờ, lịch hẹn lấy từ cơ sở dữ liệu; không thì dùng dữ liệu minh hoạ trong data.js
+  const LIVE = !!(window.SUPABASE && SUPABASE.url && window.supabase);
+  const R = window.REGIONS, L = LIVE ? [] : window.LISTENERS, SLOTS = window.SLOTS;
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'd').toLowerCase().replace(/^(tinh|thanh pho|tp\.?)\s+/, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
   const avCls = id => ['av-a', 'av-b', 'av-c', 'av-d'][[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 4];
@@ -52,12 +54,25 @@
   const activeProvs = [...new Set(L.map(l => l.prov))];
   // today's slots that have already passed become 'p' so they can't be booked
   const slotPassed = i => { const [h, m] = SLOTS[i].split(':').map(Number), d = new Date(); return d.getHours() * 60 + d.getMinutes() >= h * 60 + m; };
-  const slotsOf = (l, day) => { const a = (day ? l.tmr : l.slots).split(''); return day ? a : a.map((s, i) => slotPassed(i) && s !== '-' ? 'p' : s); };
+  // day = số ngày tính từ hôm nay (0 = tối nay). Bản demo chỉ có tối nay và tối mai.
+  const DAYS = LIVE ? 7 : 2, WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  const slotAt = (day, i) => { const [h, m] = SLOTS[i].split(':').map(Number), d = new Date(); d.setDate(d.getDate() + day); d.setHours(h, m, 0, 0); return d; };
+  const dayOf = ms => { const a = new Date(ms), b = new Date(); a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0); return Math.round((a - b) / 864e5); };
+  const dayName = day => day === 0 ? 'tối nay' : day === 1 ? 'tối mai' : (d => `tối ${WD[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`)(slotAt(day, 0));
+  const cap = s => s[0].toUpperCase() + s.slice(1);
+  let live = null; // { open, taken }: Set các khoá "listenerId|thời điểm ms" của giờ đã mở và giờ đã có người đặt
+  const slotsOf = (l, day) => {
+    if (live) return SLOTS.map((_, i) => { const t = slotAt(day, i).getTime(), k = l.id + '|' + t; return live.taken.has(k) ? 'b' : !live.open.has(k) ? '-' : t <= Date.now() ? 'p' : 'f'; });
+    if (day > 1) return SLOTS.map(() => '-');
+    const a = (day ? l.tmr : l.slots).split(''); return day ? a : a.map((s, i) => slotPassed(i) && s !== '-' ? 'p' : s);
+  };
   const todayOver = () => slotPassed(SLOTS.length - 1);
   const earliest = (list, day = 0) => {
-    for (let i = 0; i < SLOTS.length; i++) for (const l of list) if (slotsOf(l, day)[i] === 'f') return { l, i };
+    for (let i = 0; i < SLOTS.length; i++) for (const l of list) if (slotsOf(l, day)[i] === 'f') return { l, i, day };
     return null;
   };
+  const earliestAny = list => { for (let d = 0; d < DAYS; d++) { const e = earliest(list, d); if (e) return e; } return null; };
+  const scoreTag = l => l.votes ? `<span class="tag">★ ${l.score} · ${l.votes} đánh giá</span>` : '';
   function nearestActive(k) {
     const p = PROV[k]; let best = null, bd = 1e9;
     activeProvs.forEach(a => { if (a === k) return; const q = PROV[a]; const d = Math.hypot(q.c[0] - p.c[0], q.c[1] - p.c[1]) * (q.r === p.r ? 1 : 1.6); if (d < bd) { bd = d; best = a; } });
@@ -128,7 +143,7 @@
       tip.hidden = false; placeTip();
     } else if (map.level !== 'country' && h.prov) {
       const p = PROV[h.prov], n = listenersIn(h.prov).length;
-      tip.innerHTML = `<div class="t">${esc(p.n)}</div>${p.old.length > 1 ? `<div>Gồm ${p.old.join(', ')} cũ</div>` : ''}<div class="s">${n ? `<span class="live"></span>${n} người lắng nghe đang trực` : `<span class="ring"></span>Chưa có người trực · gần nhất: ${PROV[nearestActive(h.prov)].n}`}</div>`;
+      tip.innerHTML = `<div class="t">${esc(p.n)}</div>${p.old.length > 1 ? `<div>Gồm ${p.old.join(', ')} cũ</div>` : ''}<div class="s">${n ? `<span class="live"></span>${n} người lắng nghe đang trực` : `<span class="ring"></span>Chưa có người trực${nearestActive(h.prov) ? ' · gần nhất: ' + PROV[nearestActive(h.prov)].n : ''}`}</div>`;
       tip.hidden = false; placeTip();
     } else tip.hidden = true;
   }
@@ -146,23 +161,24 @@
   function renderProvPanel(k) {
     const p = PROV[k], ls = listenersIn(k), v = VOICES[k], sib = D.provs.filter(q => q.r === p.r), i = sib.findIndex(q => q.k === k);
     const prev = sib[(i - 1 + sib.length) % sib.length], next = sib[(i + 1) % sib.length];
-    const near = nearestActive(k), e = earliest(ls, todayOver() ? 1 : 0);
+    const near = nearestActive(k), e = earliestAny(ls);
     panel.innerHTML = `<div class="pcard">
       <div class="hd"><p class="eyebrow">Tỉnh · ${R[p.r].name}</p><div class="nav2"><button data-prov="${prev.k}" aria-label="Tỉnh trước: ${esc(prev.n)}">← ${esc(prev.n)}</button><span>|</span><button data-prov="${next.k}" aria-label="Tỉnh sau: ${esc(next.n)}">${esc(next.n)} →</button></div></div>
       <div class="hd" style="align-items:flex-end"><h2>${esc(p.n)}</h2>${ls.length ? `<span class="chip on"><span class="live"></span>${ls.length} người đang trực</span>` : `<span class="chip">Chưa có người trực</span>`}</div>
       <p class="merged">${p.old.length > 1 ? 'Gồm ' + p.old.join(', ') + ' cũ' : 'Không thay đổi sau sáp nhập'}</p>
       ${v ? `<div class="voice"><div class="vlabel">Nghe giọng ${esc(p.n)}</div><div class="q">“${esc(COMMON_LINE)}”</div>${vlist(k).map((vv, j) => `<div class="player" style="margin-top:${j ? 12 : 0}px"><button class="play" data-voice="${k}.${j}" aria-label="Nghe giọng ${esc(vname(k + '.' + j))}">${ICON.play}</button>${vv.label ? `<span class="vtag">${esc(vv.label)}</span>` : ''}${waveHTML(k + '.' + j, vlist(k).length > 1 ? 30 : 40)}<span class="tm">0:00</span></div>`).join('')}</div>`
            : `<div class="empty-note">Chưa có lời chào thu sẵn bằng giọng ${esc(p.n)}.${VOICES[near] ? ` Nghe thử giọng gần nhất: <b>${esc(PROV[near].n)}</b>.` : ''} <button class="chip" data-modal="record" style="margin-top:10px">Góp tiếng quê ${esc(p.n)}</button></div>`}
-      ${ls.length ? `<p class="sub">Người lắng nghe tối nay</p><div class="lst">${ls.map(l => { const f = slotsOf(l, todayOver() ? 1 : 0).indexOf('f'); return `<button class="li" data-book="${k}" data-l="${l.id}"><span class="av ${avCls(l.id)}">${l.name.split(' ').pop()[0]}</span><div class="grow"><div class="nm">${esc(l.name)}</div><div class="mt">Năm ${l.year} · ${esc(l.town)}</div></div><span class="chip">${f >= 0 ? (todayOver() ? 'tối mai ' : 'rảnh từ ') + SLOTS[f] : 'kín lịch'}</span></button>`; }).join('')}</div>
+      ${ls.length ? `<p class="sub">Người lắng nghe</p><div class="lst">${ls.map(l => { const f = earliestAny([l]); return `<button class="li" data-book="${k}" data-l="${l.id}"><span class="av ${avCls(l.id)}">${l.name.split(' ').pop()[0]}</span><div class="grow"><div class="nm">${esc(l.name)}</div><div class="mt">Năm ${l.year} · ${esc(l.town)}${l.votes ? ` · ★ ${l.score}` : ''}</div></div><span class="chip">${f ? (f.day ? dayName(f.day) + ' ' : 'rảnh từ ') + SLOTS[f.i] : 'kín lịch'}</span></button>`; }).join('')}</div>
         <div class="acts"><a class="btn btn-a" href="#/hen/${k}">Chọn người lắng nghe</a>${e ? `<button class="btn btn-g" data-quick="${k}">${ICON.bolt.replace('class="bolt"', 'width="17" height="17" fill="none" stroke="#ffe0a3" stroke-width="1.7"')}Ghép nhanh</button>` : ''}</div>`
-        : `<p class="sub">Tối nay</p><div class="empty-note">Chưa có người lắng nghe từ ${esc(p.n)}. Bạn vẫn có thể trò chuyện với <b>${esc(PROV[near].n)}</b> (giọng gần nhất) hoặc chọn <b>giọng bất kỳ</b>.</div>
-        <div class="acts"><a class="btn btn-a" href="#/hen/${near}?scope=region">Giọng gần nhất</a><a class="btn btn-g" href="#/hen/${k}?scope=any">Giọng bất kỳ</a></div>`}
+        : near ? `<p class="sub">Người lắng nghe</p><div class="empty-note">Chưa có người lắng nghe từ ${esc(p.n)}. Bạn vẫn có thể trò chuyện với <b>${esc(PROV[near].n)}</b> (giọng gần nhất) hoặc chọn <b>giọng bất kỳ</b>.</div>
+        <div class="acts"><a class="btn btn-a" href="#/hen/${near}?scope=region">Giọng gần nhất</a><a class="btn btn-g" href="#/hen/${k}?scope=any">Giọng bất kỳ</a></div>`
+        : `<p class="sub">Người lắng nghe</p><div class="empty-note">Hiện chưa có người lắng nghe nào mở lịch. Bạn quay lại sau nhé.</div>`}
     </div>`;
   }
   panel.addEventListener('click', e => {
     const pv = e.target.closest('[data-prov]'); if (pv) { nav('#/ban-do/' + PROV[pv.dataset.prov].r + '/' + pv.dataset.prov); return; }
     const bk = e.target.closest('[data-book]'); if (bk) { nav(`#/hen/${bk.dataset.book}?l=${bk.dataset.l}`); return; }
-    const q = e.target.closest('[data-quick]'); if (q) { const e2 = earliest(listenersIn(q.dataset.quick), todayOver() ? 1 : 0); nav(`#/hen/${q.dataset.quick}?l=${e2.l.id}&s=${e2.i}`); }
+    const q = e.target.closest('[data-quick]'); if (q) { const e2 = earliestAny(listenersIn(q.dataset.quick)); if (e2) nav(`#/hen/${q.dataset.quick}?l=${e2.l.id}&s=${e2.i}&d=${e2.day}`); }
   });
 
   /* ---------- search (incl. old names) ---------- */
@@ -211,7 +227,7 @@
     $$('#voiceGrid .play.ghost svg').forEach(s => { s.setAttribute('width', 18); s.setAttribute('height', 18); s.setAttribute('fill', 'none'); s.setAttribute('stroke', '#8f99c6'); s.setAttribute('stroke-width', '1.7'); });
     // mini map in step 1
     const sv = $('.step-vis.v1 svg'), NS = 'http://www.w3.org/2000/svg';
-    D.provs.forEach(p => { const u = document.createElementNS(NS, 'use'); u.setAttribute('href', '#p-' + p.k); u.setAttribute('fill', p.k === 'hatinh' ? '#ffd892' : p.r === 'trung' ? '#e9a35a' : '#2c3876'); u.setAttribute('stroke', p.r === 'trung' ? '#c9773a' : '#3a478c'); u.setAttribute('stroke-width', '.8'); if (p.k === 'hatinh') u.setAttribute('transform', 'translate(0 -6)'); sv.appendChild(u); });
+    if (!sv.children.length) D.provs.forEach(p => { const u = document.createElementNS(NS, 'use'); u.setAttribute('href', '#p-' + p.k); u.setAttribute('fill', p.k === 'hatinh' ? '#ffd892' : p.r === 'trung' ? '#e9a35a' : '#2c3876'); u.setAttribute('stroke', p.r === 'trung' ? '#c9773a' : '#3a478c'); u.setAttribute('stroke-width', '.8'); if (p.k === 'hatinh') u.setAttribute('transform', 'translate(0 -6)'); sv.appendChild(u); });
   }
   renderVoices();
 
@@ -250,13 +266,52 @@
   document.addEventListener('ul:toast', e => toast(e.detail));
 
   /* ---------- tài khoản (Supabase). Chưa cấu hình trong data.js thì ẩn, web chạy như bản demo ---------- */
-  const sb = window.SUPABASE && SUPABASE.url && window.supabase ? supabase.createClient(SUPABASE.url, SUPABASE.anonKey) : null;
+  const sb = LIVE ? supabase.createClient(SUPABASE.url, SUPABASE.anonKey) : null;
   const ROLE = { student: 'Sinh viên', listener: 'Người lắng nghe', supervisor: 'Giám sát viên' };
   let me = null; // { user, profile: { role, nickname } }
   function renderAcct() { const b = $('#acct'); b.hidden = !sb; b.textContent = me ? (me.profile?.nickname || 'Tài khoản') : 'Đăng nhập'; }
+
+  // Tải người lắng nghe, khung giờ 7 ngày tới, giờ đã kín và điểm đánh giá, rồi vẽ lại bản đồ
+  async function loadLive() {
+    const from = new Date(); from.setHours(0, 0, 0, 0); const to = new Date(+from + DAYS * 864e5), range = q => q.gte('starts_at', from.toISOString()).lt('starts_at', to.toISOString());
+    const [ls, av, busy, sc] = await Promise.all([
+      sb.from('listeners').select('id, display_name, gender, year, province, town, topics, intro').eq('active', true),
+      range(sb.from('availability').select('listener_id, starts_at')),
+      range(sb.from('busy_slots').select('listener_id, starts_at')),
+      sb.from('listener_scores').select('listener_id, score, votes')]);
+    const err = [ls, av, busy, sc].find(r => r.error);
+    if (err) { toast('Chưa tải được lịch người lắng nghe. Kiểm tra mạng rồi tải lại trang.'); console.error(err.error); }
+    const key = r => r.listener_id + '|' + new Date(r.starts_at).getTime(), scores = {};
+    (sc.data || []).forEach(s => scores[s.listener_id] = s);
+    live = { open: new Set((av.data || []).map(key)), taken: new Set((busy.data || []).map(key)) };
+    L.splice(0, L.length, ...(ls.data || []).filter(l => PROV[l.province]).map(l => ({
+      id: l.id, name: l.display_name, g: l.gender, year: l.year, prov: l.province, town: l.town || '', topics: l.topics || [], intro: l.intro || '',
+      score: scores[l.id]?.score, votes: scores[l.id]?.votes || 0 })));
+    activeProvs.splice(0, activeProvs.length, ...new Set(L.map(l => l.prov)));
+    map.active = new Set(activeProvs); map.drawMarkers(); renderVoices();
+  }
+  const liveReady = sb ? loadLive().catch(e => { console.error(e); toast('Chưa tải được lịch người lắng nghe.'); }) : Promise.resolve();
+
+  // Lịch hẹn trên máy luôn khớp với cơ sở dữ liệu: lấy lịch sắp tới của người đang đăng nhập
+  async function syncBooking() {
+    const before = JSON.stringify(store.get('booking'));
+    if (!me) store.del('booking'); else {
+      const { data, error } = await sb.from('bookings').select('id, call_code, listener_id, nickname, starts_at, minutes')
+        .eq('student_id', me.user.id).eq('status', 'booked').gte('starts_at', new Date(Date.now() - 20 * 60000).toISOString())
+        .order('starts_at').limit(1).maybeSingle();
+      if (error) return; // giữ bản trên máy nếu mất mạng
+      if (!data) store.del('booking'); else {
+        const at = new Date(data.starts_at), hm = String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0');
+        store.set('booking', { id: data.id, code: data.call_code, lid: data.listener_id, prov: L.find(x => x.id === data.listener_id)?.prov, slot: SLOTS.indexOf(hm), at: +at, nick: data.nickname, minutes: data.minutes });
+      }
+    }
+    // không vẽ lại khi đang trong cuộc gọi (sự kiện làm mới phiên đăng nhập chạy định kỳ)
+    if (JSON.stringify(store.get('booking')) !== before && route().view !== 'call') onRoute();
+  }
   async function loadMe(session) {
     me = session ? { user: session.user, profile: (await sb.from('profiles').select('role, nickname').eq('id', session.user.id).maybeSingle()).data } : null;
     renderAcct();
+    await liveReady; await syncBooking();
   }
   // gọi Supabase ngay trong callback có thể treo, nên đẩy ra sau
   if (sb) sb.auth.onAuthStateChange((_e, s) => setTimeout(() => loadMe(s), 0));
@@ -304,13 +359,17 @@
   const B = { prov: null, scope: 'prov', g: '', topics: new Set(), day: 0, pick: null };
   function renderBook(k, params) {
     const p = PROV[k]; B.prov = k;
-    B.scope = params.scope || (listenersIn(k).length ? 'prov' : 'region'); B.day = todayOver() ? 1 : 0; B.pick = null;
-    if (params.l) { const l = L.find(x => x.id === params.l); if (l) { if (l.prov !== k) B.scope = PROV[l.prov].r === p.r ? 'region' : 'any'; const s = params.s != null ? +params.s : slotsOf(l, B.day).indexOf('f'); if (s >= 0 && slotsOf(l, B.day)[s] === 'f') B.pick = { id: l.id, i: s }; } }
+    B.scope = params.scope || (listenersIn(k).length ? 'prov' : 'region'); B.pick = null;
+    B.day = params.d != null && +params.d >= 0 && +params.d < DAYS ? +params.d : todayOver() ? 1 : 0;
+    if (params.l) { const l = L.find(x => x.id === params.l); if (l) {
+      if (l.prov !== k) B.scope = PROV[l.prov].r === p.r ? 'region' : 'any';
+      // không chỉ định giờ → mở ngay ngày rảnh sớm nhất của người này
+      if (params.s == null) { const f = earliestAny([l]); if (f) { B.day = f.day; B.pick = { id: l.id, i: f.i }; } }
+      else if (slotsOf(l, B.day)[+params.s] === 'f') B.pick = { id: l.id, i: +params.s }; } }
     $('#bkStep1').textContent = 'Chạm · ' + p.n;
     $('#fTopic').innerHTML = TOPICS.map(t => `<button class="chip" role="checkbox" aria-checked="${B.topics.has(t)}" data-t="${esc(t)}">${esc(t)}</button>`).join('');
     $$('#fGender .chip').forEach(c => c.classList.toggle('on', c.dataset.g === B.g));
-    $$('#fDay .chip').forEach(c => c.classList.toggle('on', +c.dataset.d === B.day));
-    $('#fDay [data-d="0"]').textContent = todayOver() ? 'Tối nay (đã hết giờ)' : 'Tối nay';
+    $('#fDay').innerHTML = Array.from({ length: DAYS }, (_, d) => `<button class="chip${d === B.day ? ' on' : ''}" data-d="${d}">${cap(dayName(d))}${d === 0 && todayOver() ? ' (đã hết giờ)' : ''}</button>`).join('');
     drawBook();
   }
   function pool(scope) {
@@ -324,12 +383,12 @@
     let list = pool(B.scope).filter(l => !B.g || l.g === B.g);
     const hit = l => l.topics.filter(t => B.topics.has(t)).length;
     list.sort((a, b) => hit(b) - hit(a) || (a.prov === B.prov ? -1 : 0) - (b.prov === B.prov ? -1 : 0));
-    $('.book-head h1').textContent = B.day ? 'Tối mai, ai đang trực?' : 'Tối nay, ai đang trực?';
+    $('.book-head h1').textContent = cap(dayName(B.day)) + ', ai đang trực?';
     const e = earliest(list, B.day);
-    $('#quick').innerHTML = e ? `${ICON.bolt}<div class="grow"><b>Ghép nhanh: người phù hợp rảnh sớm nhất</b><small>${esc(e.l.name)} · giọng ${esc(PROV[e.l.prov].n)} · ${SLOTS[e.i]} ${B.day ? 'tối mai' : 'tối nay'}</small></div><button class="btn btn-g btn-s" data-pick="${e.l.id}" data-i="${e.i}">Chọn luôn</button>` : `${ICON.bolt}<div class="grow"><b>Chưa có khung giờ trống phù hợp</b><small>Thử mở rộng phạm vi giọng hoặc chọn tối mai.</small></div>`;
+    $('#quick').innerHTML = e ? `${ICON.bolt}<div class="grow"><b>Ghép nhanh: người phù hợp rảnh sớm nhất</b><small>${esc(e.l.name)} · giọng ${esc(PROV[e.l.prov].n)} · ${SLOTS[e.i]} ${dayName(B.day)}</small></div><button class="btn btn-g btn-s" data-pick="${e.l.id}" data-i="${e.i}">Chọn luôn</button>` : `${ICON.bolt}<div class="grow"><b>Chưa có khung giờ trống phù hợp</b><small>Thử mở rộng phạm vi giọng hoặc chọn ngày khác.</small></div>`;
     const head = `<div class="gr head" role="row"><div class="gh" role="columnheader">Người lắng nghe</div>${SLOTS.map(s => `<div class="gh" role="columnheader">${s}</div>`).join('')}</div>`;
     const rows = list.map(l => { const sl = slotsOf(l, B.day), picked = B.pick && B.pick.id === l.id;
-      return `<div class="gr${picked ? ' picked' : ''}" role="row"><div class="who" role="rowheader"><span class="av ${avCls(l.id)}">${l.name.split(' ').pop()[0]}</span><div class="grow"><div class="nm">${esc(l.name)}</div><div class="intro">“${esc(l.intro)}”</div><div class="tags"><span class="tag">Năm ${l.year}</span><span class="tag">${esc(PROV[l.prov].n)}</span>${l.topics.map(t => `<span class="tag${B.topics.has(t) ? ' hit' : ''}">${esc(t)}</span>`).join('')}</div></div></div>` +
+      return `<div class="gr${picked ? ' picked' : ''}" role="row"><div class="who" role="rowheader"><span class="av ${avCls(l.id)}">${l.name.split(' ').pop()[0]}</span><div class="grow"><div class="nm">${esc(l.name)}</div><div class="intro">“${esc(l.intro)}”</div><div class="tags">${scoreTag(l)}<span class="tag">Năm ${l.year}</span><span class="tag">${esc(PROV[l.prov].n)}</span>${l.topics.map(t => `<span class="tag${B.topics.has(t) ? ' hit' : ''}">${esc(t)}</span>`).join('')}</div></div></div>` +
         sl.map((s, i) => { const sel = picked && B.pick.i === i; if (s === 'f') return `<button class="cell ${sel ? 's' : 'f'}" role="gridcell" data-pick="${l.id}" data-i="${i}" aria-pressed="${sel}" aria-label="${esc(l.name)} lúc ${SLOTS[i]}">${sel ? '✓ ' : ''}${SLOTS[i]}</button>`; if (s === 'b') return `<div class="cell b" role="gridcell" aria-label="${SLOTS[i]} đã kín"><span class="slot-m">${SLOTS[i]}&nbsp;</span>kín</div>`; if (s === 'p') return `<div class="cell o past" role="gridcell" aria-label="${SLOTS[i]} đã qua">đã qua</div>`; return `<div class="cell o" role="gridcell">–</div>`; }).join('') + `</div>`; }).join('');
     const wider = B.scope === 'prov' ? pool('region').length - pool('prov').length : B.scope === 'region' ? pool('any').length - pool('region').length : 0;
     const more = wider > 0 ? `<div class="more"><span>${wider} người khác ${B.scope === 'prov' ? 'ở ' + R[p.r].name : 'ở các miền khác'}</span><button data-scope="${B.scope === 'prov' ? 'region' : 'any'}">Mở rộng để xem thêm khung giờ →</button></div>` : '';
@@ -339,7 +398,7 @@
   function drawBar() {
     const bar = $('#bkBar'); if (!B.pick) { bar.hidden = true; return; }
     const l = L.find(x => x.id === B.pick.id);
-    bar.innerHTML = `<span class="av ${avCls(l.id)}" style="width:46px;height:46px;font-size:18px">${l.name.split(' ').pop()[0]}</span><div class="grow"><b>${esc(l.name)} · giọng ${esc(PROV[l.prov].n)} · ${SLOTS[B.pick.i]} ${B.day ? 'tối mai' : 'tối nay'}</b><small>Gọi ngay trên web. Đến giờ, trang sẽ báo để bạn bấm “Vào cuộc gọi” – không cần số điện thoại.</small></div><button class="btn btn-a" id="bkGo">Tiếp tục</button>`;
+    bar.innerHTML = `<span class="av ${avCls(l.id)}" style="width:46px;height:46px;font-size:18px">${l.name.split(' ').pop()[0]}</span><div class="grow"><b>${esc(l.name)} · giọng ${esc(PROV[l.prov].n)} · ${SLOTS[B.pick.i]} ${dayName(B.day)}</b><small>Gọi ngay trên web. Đến giờ, trang sẽ báo để bạn bấm “Vào cuộc gọi” – không cần số điện thoại.</small></div><button class="btn btn-a" id="bkGo">Tiếp tục</button>`;
     bar.hidden = false;
   }
   $('#filters').addEventListener('click', e => {
@@ -354,18 +413,40 @@
   });
   $('#bkBar').addEventListener('click', e => { if (e.target.closest('#bkGo')) confirmBook(); });
   function confirmBook() {
-    const l = L.find(x => x.id === B.pick.id), nick = store.get('nick') || '';
-    modal(`<p class="eyebrow">Xác nhận hẹn</p><h3 id="modalTitle">${esc(l.name)} · ${SLOTS[B.pick.i]} ${B.day ? 'tối mai' : 'tối nay'}</h3>
+    // Luồng người dùng: phải đăng ký/đăng nhập trước khi đặt hẹn
+    if (sb && !me) { toast('Đăng nhập hoặc tạo tài khoản để đặt hẹn.'); openAuth('up'); return; }
+    const l = L.find(x => x.id === B.pick.id), nick = me?.profile?.nickname || store.get('nick') || ''; // đăng nhập thì lấy tên gọi của tài khoản, không lấy tên người dùng trước để lại trên máy
+    let minutes = 20;
+    modal(`<p class="eyebrow">Xác nhận hẹn</p><h3 id="modalTitle">${esc(l.name)} · ${SLOTS[B.pick.i]} ${dayName(B.day)}</h3>
       <div class="field"><label for="nick">Người lắng nghe gọi bạn là gì?</label><input type="text" id="nick" maxlength="20" value="${esc(nick)}" placeholder="Ví dụ: Lan" autocomplete="nickname"><small>Chỉ cần tên gọi, không cần tên thật.</small></div>
+      <div class="field"><p class="lb" id="durL" style="font-size:14px;margin:0 0 8px;color:var(--ink-2)">Thời lượng</p><div class="chips" id="dur" role="radiogroup" aria-labelledby="durL">${[15, 20, 30].map(m => `<button type="button" class="chip${m === minutes ? ' on' : ''}" role="radio" aria-checked="${m === minutes}" data-m="${m}">${m} phút</button>`).join('')}</div></div>
       <label class="check"><input type="checkbox" id="c1"><span>Mình hiểu đây là cuộc trò chuyện <b>lắng nghe</b>, không thay thế tư vấn hay điều trị tâm lý.</span></label>
       <label class="check"><input type="checkbox" id="c2"><span>Mình biết cuộc gọi được giữ kín và không ghi âm. Nếu có dấu hiệu nguy hiểm tới tính mạng, giám sát viên có thể kích hoạt hỗ trợ khẩn cấp.</span></label>
+      <p id="bkMsg" role="alert" style="font-size:13.5px;margin-top:10px"></p>
       <div class="m-acts"><button class="btn btn-g" data-close>Quay lại</button><button class="btn btn-a" id="okBook" disabled>Xác nhận hẹn</button></div>`, c => {
       const ok = $('#okBook', c), upd = () => ok.disabled = !($('#nick', c).value.trim() && $('#c1', c).checked && $('#c2', c).checked);
       c.addEventListener('input', upd); c.addEventListener('change', upd); upd();
-      ok.addEventListener('click', () => {
+      $('#dur', c).addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; minutes = +b.dataset.m; $$('#dur .chip', c).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); }); });
+      ok.addEventListener('click', async () => {
         const nk = $('#nick', c).value.trim(); store.set('nick', nk);
-        const d = new Date(); d.setDate(d.getDate() + B.day); const [h, m] = SLOTS[B.pick.i].split(':').map(Number); d.setHours(h, m, 0, 0);
-        store.set('booking', { lid: l.id, prov: B.prov, slot: B.pick.i, day: B.day, at: d.getTime(), nick: nk, code: 'UL-' + String(d.getDate()).padStart(2, '0') + String(d.getMonth() + 1).padStart(2, '0') + '-' + Math.floor(1000 + Math.random() * 9000) });
+        const d = slotAt(B.day, B.pick.i), old = store.get('booking');
+        let id = null, code;
+        if (sb) {
+          ok.disabled = true; $('#bkMsg', c).textContent = '';
+          const { data, error } = await sb.from('bookings').insert({ student_id: me.user.id, listener_id: l.id, nickname: nk, starts_at: d.toISOString(), minutes }).select('id, call_code').single();
+          if (error) {
+            const taken = error.code === '23505';
+            $('#bkMsg', c).textContent = taken ? 'Giờ này vừa có người đặt. Hãy chọn giờ khác nhé.' : 'Chưa đặt được hẹn. Kiểm tra mạng rồi thử lại.';
+            console.error(error); upd();
+            if (taken) { live.taken.add(l.id + '|' + d.getTime()); B.pick = null; drawBook(); }
+            return;
+          }
+          id = data.id; code = data.call_code;
+          live.taken.add(l.id + '|' + d.getTime());
+          // Đổi giờ: lịch mới đã giữ chỗ xong mới huỷ lịch cũ
+          if (old?.id) { const r = await sb.from('bookings').update({ status: 'cancelled' }).eq('id', old.id); if (r.error) toast('Chưa huỷ được lịch cũ – hãy huỷ lại trong phòng chờ.'); else live.taken.delete(old.lid + '|' + old.at); }
+        } else code = 'UL-' + String(d.getDate()).padStart(2, '0') + String(d.getMonth() + 1).padStart(2, '0') + '-' + Math.floor(1000 + Math.random() * 9000);
+        store.set('booking', { id, lid: l.id, prov: l.prov, slot: B.pick.i, at: d.getTime(), nick: nk, minutes, code });
         closeModal(); nav('#/phong-cho');
       });
     });
@@ -379,9 +460,10 @@
   function renderWait() {
     const bk = store.get('booking'), root = $('#waitRoot');
     if (!bk) { root.innerHTML = `<div style="grid-column:1/-1;text-align:center"><h1>Bạn chưa có lịch hẹn nào</h1><p class="sub">Chọn quê của bạn để bắt đầu.</p><a class="btn btn-a" href="#/ban-do">Mở bản đồ tiếng quê</a></div>`; return; }
-    const l = L.find(x => x.id === bk.lid), st = { notif: typeof Notification !== 'undefined' && Notification.permission === 'granted', mic: false };
+    // người lắng nghe có thể đã tạm nghỉ (không còn trong danh sách) – vẫn hiện lịch hẹn
+    const l = L.find(x => x.id === bk.lid) || { id: bk.lid, name: 'Người lắng nghe' }, st = { notif: typeof Notification !== 'undefined' && Notification.permission === 'granted', mic: false };
     root.innerHTML = `<div class="lamp"><svg viewBox="-200 -200 400 400" aria-hidden="true"><defs><linearGradient id="arc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe2a6"/><stop offset="1" stop-color="#e48a45"/></linearGradient></defs><circle r="190" fill="none" stroke="#9fb0e8" stroke-opacity=".07"/><circle r="160" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="5"/><circle id="arcP" r="160" fill="none" stroke="url(#arc)" stroke-width="5" stroke-linecap="round" stroke-dasharray="1005" stroke-dashoffset="1005" transform="rotate(-90)" style="transition:stroke-dashoffset 1s linear"/></svg><div class="face"><div class="t">${SLOTS[bk.slot]}</div><div class="s" id="cd">…</div></div></div>
-      <div><p class="eyebrow">Phòng chờ · ${bk.day ? 'tối mai' : 'tối nay'}</p><h1>${esc(l.name)} sẽ trò chuyện với ${esc(bk.nick)} lúc ${SLOTS[bk.slot]}.</h1>
+      <div><p class="eyebrow">Phòng chờ · ${dayName(dayOf(bk.at))} · ${bk.minutes || 20} phút</p><h1>${esc(l.name)} sẽ trò chuyện với ${esc(bk.nick)} lúc ${SLOTS[bk.slot]}.</h1>
         <p class="sub">Đến giờ, nút “Vào cuộc gọi” sẽ sáng lên. Không cần nghĩ trước sẽ nói gì – “em mệt quá” cũng là một câu mở đầu rất ổn.</p>
         <div class="checklist">
           <div class="ck${st.notif ? ' ok' : ''}" id="ckN"><span class="n">${st.notif ? '✓' : '1'}</span><div class="grow"><b>Bật thông báo</b><small>Để trang nhắc bạn lúc ${SLOTS[bk.slot]}, kể cả khi đang ở tab khác.</small></div>${st.notif ? '' : '<button class="btn btn-g btn-s" id="btnN">Bật</button>'}</div>
@@ -408,7 +490,14 @@
     });
     const enter = () => { stopMic(); nav('#/goi'); };
     $('#btnJoin').addEventListener('click', enter); $('#btnDemo').addEventListener('click', enter);
-    $('#btnCancel').addEventListener('click', () => modal(`<h3 id="modalTitle">Huỷ hẹn với ${esc(l.name)}?</h3><p>Huỷ cũng không sao đâu. Khi nào cần, ULISTEN vẫn ở đây mỗi tối.</p><div class="m-acts"><button class="btn btn-g" data-close>Giữ lịch hẹn</button><button class="btn btn-a" id="okCancel">Huỷ hẹn</button></div>`, c => $('#okCancel', c).addEventListener('click', () => { store.del('booking'); closeModal(); toast('Đã huỷ hẹn.'); nav('#/'); })));
+    $('#btnCancel').addEventListener('click', () => modal(`<h3 id="modalTitle">Huỷ hẹn với ${esc(l.name)}?</h3><p>Huỷ cũng không sao đâu. Khi nào cần, ULISTEN vẫn ở đây mỗi tối.</p><div class="m-acts"><button class="btn btn-g" data-close>Giữ lịch hẹn</button><button class="btn btn-a" id="okCancel">Huỷ hẹn</button></div>`, c => $('#okCancel', c).addEventListener('click', async e => {
+      if (sb && bk.id) {
+        e.currentTarget.disabled = true;
+        const { error } = await sb.from('bookings').update({ status: 'cancelled' }).eq('id', bk.id);
+        if (error) { e.currentTarget.disabled = false; toast('Chưa huỷ được. Kiểm tra mạng rồi thử lại.'); return; }
+        live.taken.delete(bk.lid + '|' + bk.at);
+      }
+      store.del('booking'); closeModal(); toast('Đã huỷ hẹn.'); nav('#/'); })));
   }
 
   /* ==========================================================================
@@ -420,6 +509,7 @@
   function renderCall() {
     const bk = store.get('booking'); if (!bk) { nav('#/phong-cho'); return; }
     const l = L.find(x => x.id === bk.lid), root = $('#callRoot'); C.muted = false; C.t0 = 0;
+    if (!l) { nav('#/phong-cho'); return; }
     root.innerHTML = `<div class="badges"><span class="chip">Không ghi âm</span><span class="chip" id="net"><span class="live" style="background:var(--ok);box-shadow:0 0 0 4px rgba(155,227,184,.18)"></span>Kết nối tốt</span></div>
       <div class="ava" aria-hidden="true"><div class="r r1"></div><div class="r r2"></div><div class="r r3"></div><div class="core">${l.name.split(' ').pop()[0]}</div></div>
       <div class="nm">${esc(l.name)}</div><div class="meta">giọng ${esc(PROV[l.prov].n)} · năm ${l.year}</div>
@@ -434,7 +524,7 @@
       catch (e) { if (id !== C.id) return; toast('Chưa dùng được micro – bạn vẫn có thể nghe. Hãy cho phép micro để nói.'); }
       C.wait = setTimeout(() => {
         C.t0 = Date.now(); spk.textContent = `${l.name} đang nghe bạn`;
-        C.timer = setInterval(() => { const s = Math.floor((Date.now() - C.t0) / 1000); $('#clk').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); if (s === 18 * 60) toast('Còn khoảng 2 phút – bạn có thể hẹn lần sau.'); }, 500);
+        C.timer = setInterval(() => { const s = Math.floor((Date.now() - C.t0) / 1000); $('#clk').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); if (s === ((bk.minutes || 20) - 2) * 60) toast('Còn khoảng 2 phút – bạn có thể hẹn lần sau.'); }, 500);
         let quiet = 0;
         const f = () => {
           let lv = 0; if (an && !C.muted) { an.getByteTimeDomainData(buf); let s = 0; for (const v of buf) s += (v - 128) ** 2; lv = Math.min(1, Math.sqrt(s / buf.length) / 25); }
@@ -462,7 +552,7 @@
 
   /* ---------- after call ---------- */
   function renderDone() {
-    const lc = store.get('lastCall') || {}, l = L.find(x => x.id === lc.lid) || L[0];
+    const lc = store.get('lastCall') || {}, l = L.find(x => x.id === lc.lid) || L[0] || { id: lc.lid, name: 'người lắng nghe', prov: lc.prov };
     const opts = [['Nặng lòng hơn', '−2'], ['Hơi nặng', '−1'], ['Như cũ', '0'], ['Nhẹ hơn', '+1'], ['Nhẹ lòng nhiều', '+2']];
     $('#doneRoot').innerHTML = `<p class="eyebrow">Cảm ơn bạn đã ở đây tối nay</p><h1>Sau cuộc trò chuyện với ${esc(l.name)}, bạn thấy thế nào?</h1>
       <div class="scale" role="group" aria-label="Cảm nhận sau cuộc gọi">${opts.map(([t, v]) => `<button aria-pressed="false" data-v="${v}"><b>${v}</b>${t}</button>`).join('')}</div>
@@ -532,5 +622,6 @@
       nav('#/ban-do/' + n.r + '/' + n.k);
     }
   });
-  onRoute();
+  // Có Supabase: chờ tải xong người lắng nghe rồi mới vẽ trang đầu tiên
+  liveReady.finally(onRoute);
 })();

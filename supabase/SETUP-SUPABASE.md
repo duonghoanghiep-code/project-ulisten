@@ -46,6 +46,8 @@ update profiles set role = 'supervisor'
 
 `province` dùng mã tỉnh mới (danh sách trong README). `gender`: `'f'` hoặc `'m'`.
 
+Cách nhanh hơn: [`add-listener.sql`](add-listener.sql) làm cả ba việc (gán vai trò, tạo hồ sơ, mở lịch 7 tối tới từ 20:00 đến 22:30 theo giờ Việt Nam). Sửa email và thông tin rồi chạy. Khi người lắng nghe đã có trang riêng, họ sẽ tự mở lịch.
+
 ## Có gì trong cơ sở dữ liệu
 
 | Bảng | Dùng cho | Ai xem / sửa |
