@@ -1,14 +1,17 @@
 -- ==========================================================================
 -- ULISTEN – cơ sở dữ liệu (Supabase / Postgres)
 -- Chạy một lần trong Supabase → SQL Editor. Chạy lại an toàn trên dự án trống.
--- Ba vai trò: student (mặc định khi đăng ký), listener, supervisor.
--- Vai trò chỉ đổi được bằng SQL của quản trị viên (xem SETUP-SUPABASE.md),
--- người dùng không tự nâng quyền được.
+-- Bốn vai trò: student, listener, supervisor, admin.
+-- Khi đăng ký, người dùng chọn loại tài khoản. Sinh viên dùng được ngay sau khi xác nhận email;
+-- người lắng nghe và giám sát viên gửi yêu cầu (role_requests) và chờ admin duyệt.
+-- Admin đầu tiên gán bằng make-admin.sql. Người dùng không tự nâng quyền được.
 -- ==========================================================================
 
 do $$ begin
   create type public.user_role as enum ('student', 'listener', 'supervisor');
 exception when duplicate_object then null; end $$;
+-- Giá trị mới của enum chỉ dùng được sau khi lệnh này hoàn tất, nên phần dưới so sánh vai trò dạng chữ (role::text).
+alter type public.user_role add value if not exists 'admin';
 
 -- ---------- tài khoản ----------
 create table if not exists public.profiles (
@@ -19,12 +22,23 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now()
 );
 
--- Tạo hồ sơ khi có người đăng ký. Luôn là student; vai trò khác do quản trị viên gán.
+-- active: dùng được; pending: đang chờ admin duyệt yêu cầu làm người lắng nghe/giám sát viên; rejected: bị từ chối
+alter table public.profiles add column if not exists status text not null default 'active'
+  check (status in ('active', 'pending', 'rejected'));
+
+-- Tạo hồ sơ khi có người đăng ký. Luôn bắt đầu là student; xin làm listener/supervisor thì
+-- tài khoản ở trạng thái pending và có một yêu cầu gửi admin. Xin vai trò khác (ví dụ admin) bị bỏ qua.
 create or replace function public.handle_new_user() returns trigger
 language plpgsql security definer set search_path = public as $$
+declare req text := new.raw_user_meta_data ->> 'requested_role';
 begin
-  insert into public.profiles (id, nickname)
-  values (new.id, left(nullif(trim(new.raw_user_meta_data ->> 'nickname'), ''), 20));
+  insert into public.profiles (id, nickname, status)
+  values (new.id, left(nullif(trim(new.raw_user_meta_data ->> 'nickname'), ''), 20),
+          case when req in ('listener', 'supervisor') then 'pending' else 'active' end);
+  if req in ('listener', 'supervisor') then
+    insert into public.role_requests (user_id, email, requested_role, details)
+    values (new.id, new.email, req, coalesce(new.raw_user_meta_data -> 'application', '{}'::jsonb));
+  end if;
   return new;
 end $$;
 drop trigger if exists on_auth_user_created on auth.users;
@@ -36,6 +50,35 @@ create or replace function public.my_role() returns public.user_role
 language sql stable security definer set search_path = public as $$
   select role from public.profiles where id = auth.uid()
 $$;
+-- Giám sát viên và admin được xem toàn bộ dữ liệu
+create or replace function public.is_staff() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select role::text in ('supervisor', 'admin') and status = 'active' from public.profiles where id = auth.uid()), false)
+$$;
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select role::text = 'admin' and status = 'active' from public.profiles where id = auth.uid()), false)
+$$;
+-- Tài khoản đang chờ duyệt hoặc bị từ chối không đặt hẹn, không mở khung giờ được
+create or replace function public.me_active() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select status = 'active' from public.profiles where id = auth.uid()), false)
+$$;
+
+-- ---------- yêu cầu làm người lắng nghe / giám sát viên ----------
+create table if not exists public.role_requests (
+  id             bigint generated always as identity primary key,
+  user_id        uuid not null references public.profiles (id) on delete cascade,
+  email          text,
+  requested_role text not null check (requested_role in ('listener', 'supervisor')),
+  details        jsonb not null default '{}' check (pg_column_size(details) < 8000), -- hồ sơ người xin điền khi đăng ký
+  status         text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  reason         text check (char_length(reason) <= 500),                         -- lý do từ chối
+  created_at     timestamptz not null default now(),
+  decided_at     timestamptz,
+  decided_by     uuid references public.profiles (id) on delete set null
+);
+create unique index if not exists role_requests_one_pending on public.role_requests (user_id) where status = 'pending';
 
 -- ---------- người lắng nghe ----------
 create table if not exists public.listeners (
@@ -177,7 +220,7 @@ revoke all on public.safety_alerts_full from anon;
 -- profiles
 drop policy if exists profiles_read on public.profiles;
 create policy profiles_read on public.profiles for select to authenticated
-  using (id = auth.uid() or public.my_role() = 'supervisor');
+  using (id = auth.uid() or public.is_staff());
 drop policy if exists profiles_update_own on public.profiles;
 create policy profiles_update_own on public.profiles for update to authenticated
   using (id = auth.uid()) with check (id = auth.uid());
@@ -185,7 +228,7 @@ create policy profiles_update_own on public.profiles for update to authenticated
 -- listeners: ai cũng xem được người đang hoạt động; người lắng nghe sửa hồ sơ của mình
 drop policy if exists listeners_read on public.listeners;
 create policy listeners_read on public.listeners for select to anon, authenticated
-  using (active or id = auth.uid() or public.my_role() = 'supervisor');
+  using (active or id = auth.uid() or public.is_staff());
 drop policy if exists listeners_update_own on public.listeners;
 create policy listeners_update_own on public.listeners for update to authenticated
   using (id = auth.uid()) with check (id = auth.uid());
@@ -195,17 +238,17 @@ drop policy if exists availability_read on public.availability;
 create policy availability_read on public.availability for select to anon, authenticated using (true);
 drop policy if exists availability_own on public.availability;
 create policy availability_own on public.availability for all to authenticated
-  using (listener_id = auth.uid()) with check (listener_id = auth.uid());
+  using (listener_id = auth.uid()) with check (listener_id = auth.uid() and public.me_active());
 
 -- bookings
 drop policy if exists bookings_read on public.bookings;
 create policy bookings_read on public.bookings for select to authenticated
-  using (student_id = auth.uid() or listener_id = auth.uid() or public.my_role() = 'supervisor');
+  using (student_id = auth.uid() or listener_id = auth.uid() or public.is_staff());
 -- Sinh viên chỉ đặt cho chính mình, vào đúng khung giờ người lắng nghe mở, trong tương lai
 drop policy if exists bookings_insert on public.bookings;
 create policy bookings_insert on public.bookings for insert to authenticated
   with check (
-    student_id = auth.uid() and status = 'booked' and starts_at > now()
+    student_id = auth.uid() and public.me_active() and status = 'booked' and starts_at > now()
     and exists (select 1 from public.availability a
                 where a.listener_id = bookings.listener_id and a.starts_at = bookings.starts_at)
   );
@@ -235,7 +278,7 @@ create policy alerts_insert on public.safety_alerts for insert to authenticated
   );
 drop policy if exists alerts_read on public.safety_alerts;
 create policy alerts_read on public.safety_alerts for select to authenticated
-  using (raised_by = auth.uid() or public.my_role() = 'supervisor');
+  using (raised_by = auth.uid() or public.is_staff());
 drop policy if exists alerts_resolve on public.safety_alerts;
 create policy alerts_resolve on public.safety_alerts for update to authenticated
   using (public.my_role() = 'supervisor')
@@ -248,7 +291,7 @@ create policy ratings_insert on public.ratings for insert to authenticated
     and exists (select 1 from public.bookings b where b.id = booking_id and b.student_id = auth.uid()));
 drop policy if exists ratings_read on public.ratings;
 create policy ratings_read on public.ratings for select to authenticated
-  using (student_id = auth.uid() or public.my_role() = 'supervisor');
+  using (student_id = auth.uid() or public.is_staff());
 
 -- listener_reports: người lắng nghe báo cáo cuộc gọi của mình, một lần
 drop policy if exists reports_insert on public.listener_reports;
@@ -257,4 +300,91 @@ create policy reports_insert on public.listener_reports for insert to authentica
     and exists (select 1 from public.bookings b where b.id = booking_id and b.listener_id = auth.uid()));
 drop policy if exists reports_read on public.listener_reports;
 create policy reports_read on public.listener_reports for select to authenticated
-  using (listener_id = auth.uid() or public.my_role() = 'supervisor');
+  using (listener_id = auth.uid() or public.is_staff());
+
+-- ==========================================================================
+-- Admin: duyệt yêu cầu, quản lý tài khoản. Mọi thao tác đi qua hàm kiểm tra quyền admin;
+-- người dùng thường không sửa được role_requests hay vai trò của ai.
+-- ==========================================================================
+alter table public.role_requests enable row level security;
+revoke all on public.role_requests from anon;
+revoke insert, update, delete on public.role_requests from authenticated;
+grant select on public.role_requests to authenticated;
+drop policy if exists requests_read on public.role_requests;
+create policy requests_read on public.role_requests for select to authenticated
+  using (user_id = auth.uid() or public.is_admin());
+
+-- Duyệt hoặc từ chối một yêu cầu. Duyệt người lắng nghe thì tạo hồ sơ từ thông tin đã điền khi đăng ký.
+create or replace function public.decide_request(req_id bigint, approve boolean, why text default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare r public.role_requests; d jsonb;
+begin
+  if not public.is_admin() then raise exception 'Chỉ admin được duyệt yêu cầu' using errcode = '42501'; end if;
+  select * into r from public.role_requests where id = req_id and status = 'pending' for update;
+  if not found then raise exception 'Yêu cầu không còn chờ duyệt' using errcode = 'P0002'; end if;
+  d := r.details;
+  if approve then
+    update public.profiles set role = r.requested_role::public.user_role, status = 'active' where id = r.user_id;
+    if r.requested_role = 'listener' then
+      insert into public.listeners (id, display_name, gender, year, province, town, topics, intro)
+      values (r.user_id,
+              coalesce(nullif(left(trim(d ->> 'display_name'), 40), ''), 'Người lắng nghe'),
+              case when d ->> 'gender' in ('f', 'm') then d ->> 'gender' end,
+              case when d ->> 'year' ~ '^[1-6]$' then (d ->> 'year')::smallint end,
+              coalesce(nullif(d ->> 'province', ''), 'hanoi'),
+              nullif(left(trim(d ->> 'town'), 60), ''),
+              coalesce(array(select left(x, 40) from jsonb_array_elements_text(case when jsonb_typeof(d -> 'topics') = 'array' then d -> 'topics' else '[]' end) x limit 8), '{}'),
+              nullif(left(trim(d ->> 'intro'), 200), ''))
+      on conflict (id) do update set active = true;
+    end if;
+  else
+    update public.profiles set status = 'rejected' where id = r.user_id;
+  end if;
+  update public.role_requests
+    set status = case when approve then 'approved' else 'rejected' end, reason = left(why, 500), decided_at = now(), decided_by = auth.uid()
+    where id = req_id;
+end $$;
+
+-- Danh sách tài khoản kèm email (email nằm trong auth.users, chỉ admin xem được qua hàm này)
+create or replace function public.admin_users()
+returns table (id uuid, email text, nickname text, role text, status text, created_at timestamptz, last_sign_in_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select p.id, u.email::text, p.nickname, p.role::text, p.status, p.created_at, u.last_sign_in_at
+  from public.profiles p join auth.users u on u.id = p.id
+  where public.is_admin()
+  order by p.created_at desc
+$$;
+
+-- Đổi vai trò một tài khoản (ví dụ gỡ quyền người lắng nghe về sinh viên). Không đổi được vai trò của chính mình.
+create or replace function public.admin_set_role(target uuid, new_role text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Chỉ admin được đổi vai trò' using errcode = '42501'; end if;
+  if target = auth.uid() then raise exception 'Không đổi vai trò của chính mình' using errcode = '22023'; end if;
+  if new_role not in ('student', 'listener', 'supervisor', 'admin') then raise exception 'Vai trò không hợp lệ' using errcode = '22023'; end if;
+  if new_role = 'listener' and not exists (select 1 from public.listeners where id = target) then
+    raise exception 'Tài khoản này chưa có hồ sơ người lắng nghe – họ cần đăng ký làm người lắng nghe' using errcode = '22023';
+  end if;
+  update public.profiles set role = new_role::public.user_role, status = 'active' where id = target;
+  update public.listeners set active = (new_role = 'listener') where id = target; -- giữ hồ sơ để lịch hẹn cũ vẫn còn
+  update public.role_requests set status = 'rejected', reason = 'Admin đã đổi vai trò', decided_at = now(), decided_by = auth.uid()
+    where user_id = target and status = 'pending';
+end $$;
+
+-- Xoá hẳn một tài khoản (không khôi phục được). Kéo theo hồ sơ, lịch hẹn đã đặt, khung giờ, ca trực, yêu cầu.
+-- Lịch hẹn người đó nhận với vai trò người lắng nghe cũng bị xoá (kèm cảnh báo, đánh giá, báo cáo của các lịch hẹn đó),
+-- vì các bảng này không tự xoá theo. Muốn giữ lịch sử thì dùng admin_set_role để gỡ quyền thay vì xoá.
+create or replace function public.admin_delete_user(target uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Chỉ admin được xoá tài khoản' using errcode = '42501'; end if;
+  if target = auth.uid() then raise exception 'Không xoá được tài khoản của chính mình' using errcode = '22023'; end if;
+  if not exists (select 1 from auth.users where id = target) then raise exception 'Không tìm thấy tài khoản' using errcode = 'P0002'; end if;
+  delete from public.bookings where listener_id = target;
+  delete from public.safety_alerts where raised_by = target;
+  update public.safety_alerts set resolved_by = null where resolved_by = target;
+  delete from auth.users where id = target;
+end $$;
+
+revoke execute on function public.decide_request(bigint, boolean, text), public.admin_users(), public.admin_set_role(uuid, text), public.admin_delete_user(uuid) from public, anon;
+grant execute on function public.decide_request(bigint, boolean, text), public.admin_users(), public.admin_set_role(uuid, text), public.admin_delete_user(uuid) to authenticated;

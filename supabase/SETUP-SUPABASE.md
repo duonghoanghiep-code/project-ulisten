@@ -29,33 +29,35 @@ Supabase lo phần đăng nhập và cơ sở dữ liệu. Gói miễn phí đ�
 
 Mặc định người đăng ký phải bấm link trong email xác nhận rồi mới đăng nhập được. Gói miễn phí chỉ gửi được vài email mỗi giờ; khi chạy thật nên nối dịch vụ email riêng (Authentication → Emails → SMTP).
 
-## 5. Gán vai trò người lắng nghe và giám sát viên
-Ai đăng ký cũng là **sinh viên**. Người dùng không tự đổi vai trò được; quản trị viên gán bằng SQL Editor sau khi người đó đã đăng ký:
+## 5. Tạo admin và duyệt tài khoản
+Khi đăng ký, người dùng chọn **loại tài khoản**:
 
-```sql
--- Người lắng nghe (sửa email và thông tin)
-update profiles set role = 'listener'
-  where id = (select id from auth.users where email = 'thu@example.com');
-insert into listeners (id, display_name, gender, year, province, town, topics, intro)
-  select id, 'Chị Thu', 'f', 3, 'hatinh', 'Hồng Lĩnh', '{Nhớ nhà,Việc học}', 'Năm nhất mình cũng từng khóc vì nhớ nhà.'
-  from auth.users where email = 'thu@example.com';
+| Loại | Cần gì để dùng |
+|---|---|
+| Sinh viên | Bấm link trong email xác nhận là dùng được ngay |
+| Người lắng nghe | Điền thêm hồ sơ (tên hiển thị, giới tính, năm học, quê, chủ đề, giới thiệu), xác nhận email, rồi **chờ admin duyệt** |
+| Giám sát viên | Điền họ tên và đơn vị, xác nhận email, rồi **chờ admin duyệt** |
 
--- Giám sát viên
-update profiles set role = 'supervisor'
-  where id = (select id from auth.users where email = 'giamsat@example.com');
-```
+Trong lúc chờ, tài khoản không đặt hẹn hay nhận cuộc gọi được; nút đầu trang ghi **Chờ duyệt**.
 
-`province` dùng mã tỉnh mới (danh sách trong README). `gender`: `'f'` hoặc `'m'`.
+**Tạo admin đầu tiên (một lần):** đăng ký một tài khoản sinh viên cho người phụ trách, xác nhận email, rồi chạy [`make-admin.sql`](make-admin.sql) với email đó (sau `schema.sql`). Đăng nhập lại, nút đầu trang đổi thành **Quản trị** (trang `#/admin`).
 
-Giám sát viên: [`add-supervisor.sql`](add-supervisor.sql). Sau khi đăng nhập, nút đầu trang đổi thành **Giám sát** (trang `#/giam-sat`): vào ca, xem cảnh báo an toàn, vào nghe và tiếp quản cuộc gọi.
+**Trên trang Quản trị**, admin:
+- **Duyệt** yêu cầu: người lắng nghe được tạo hồ sơ từ thông tin đã điền, rồi tự mở khung giờ ở trang **Lịch trực**. Giám sát viên vào được trang **Giám sát** ngay.
+- **Từ chối** kèm lý do: người xin thấy lý do khi bấm vào tên tài khoản.
+- **Đổi vai trò** bất kỳ tài khoản (ví dụ gỡ quyền người lắng nghe về sinh viên). Hồ sơ người lắng nghe được giữ lại (ẩn đi) để lịch hẹn và báo cáo cũ vẫn còn, nên có thể trả quyền lại sau. Admin không tự đổi vai trò của mình.
+- **Xoá** hẳn một tài khoản (gõ lại email để xác nhận). Không khôi phục được: xoá cả lịch hẹn, đánh giá, khung giờ, ca trực của người đó; xoá người lắng nghe thì xoá luôn mọi lịch hẹn họ nhận (kèm cảnh báo, báo cáo). Cảnh báo mà một giám sát viên đã xử lý vẫn được giữ. Admin không tự xoá mình.
 
-Cách nhanh hơn cho người lắng nghe: [`add-listener.sql`](add-listener.sql) làm cả ba việc (gán vai trò, tạo hồ sơ, mở lịch 7 tối tới từ 20:00 đến 22:30 theo giờ Việt Nam). Sửa email và thông tin rồi chạy. Khi người lắng nghe đã có trang riêng, họ sẽ tự mở lịch.
+Mọi quyền được kiểm tra trong cơ sở dữ liệu: người dùng không tự duyệt mình, không tự đổi vai trò, và ai xin làm admin khi đăng ký chỉ nhận tài khoản sinh viên.
+
+**Cách cũ bằng SQL** vẫn dùng được khi cần: [`add-listener.sql`](add-listener.sql) (gán vai trò, tạo hồ sơ và mở lịch 7 tối tới cho một tài khoản) và [`add-supervisor.sql`](add-supervisor.sql).
 
 ## Có gì trong cơ sở dữ liệu
 
 | Bảng | Dùng cho | Ai xem / sửa |
 |---|---|---|
-| `profiles` | Tài khoản, vai trò, tên gọi | Mỗi người xem/sửa tên gọi của mình; giám sát viên xem hết |
+| `profiles` | Tài khoản, vai trò, tên gọi, trạng thái (đang dùng / chờ duyệt / bị từ chối) | Mỗi người xem/sửa tên gọi của mình; giám sát viên và admin xem hết |
+| `role_requests` | Yêu cầu làm người lắng nghe / giám sát viên, kèm hồ sơ đã điền | Người xin xem yêu cầu của mình; chỉ admin duyệt hoặc từ chối |
 | `listeners` | Hồ sơ người lắng nghe | Ai cũng xem; người lắng nghe sửa giới thiệu, chủ đề của mình |
 | `availability` | Khung giờ nhận cuộc gọi | Ai cũng xem; người lắng nghe tự mở giờ của mình |
 | `bookings` | Lịch hẹn, **Call ID**, thời lượng 15/20/30 phút | Sinh viên đặt và huỷ lịch của mình; người lắng nghe xem lịch được phân công; giám sát viên xem hết. Không thể đặt trùng giờ |
@@ -65,7 +67,7 @@ Cách nhanh hơn cho người lắng nghe: [`add-listener.sql`](add-listener.sql
 | `listener_reports` | Người lắng nghe báo cáo sau cuộc gọi và khảo sát | Người lắng nghe; giám sát viên xem |
 
 ## Kiểm tra quyền truy cập (không cần Supabase)
-`test-schema.mjs` chạy `schema.sql` trên một Postgres trong Node và thử 22 tình huống (đặt trùng giờ, xem lịch người khác, tự nâng quyền…):
+`test-schema.mjs` chạy `schema.sql` trên một Postgres trong Node và thử 32 tình huống (đặt trùng giờ, xem lịch người khác, tự nâng quyền, duyệt tài khoản…):
 
 ```sh
 cd supabase

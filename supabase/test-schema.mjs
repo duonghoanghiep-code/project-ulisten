@@ -9,7 +9,7 @@ const db = new PGlite();
 await db.exec(`
   create role anon nologin; create role authenticated nologin;
   create schema auth;
-  create table auth.users (id uuid primary key default gen_random_uuid(), email text, raw_user_meta_data jsonb default '{}');
+  create table auth.users (id uuid primary key default gen_random_uuid(), email text, raw_user_meta_data jsonb default '{}', last_sign_in_at timestamptz);
   create function auth.uid() returns uuid language sql stable as
     $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   grant usage on schema auth, public to anon, authenticated;
@@ -121,6 +121,111 @@ await fails(as(s1, `insert into supervisor_shifts (supervisor_id, starts_at, end
 await as(sup, `insert into supervisor_shifts (supervisor_id, starts_at, ends_at) values ($1, now() - interval '1 minute', now() + interval '2 hours')`, [sup]);
 assert.equal((await as(null, `select supervisor_on_duty() as d`))[0].d, true);
 ok('giám sát viên mở ca trực; hệ thống biết có người trực');
+
+// ---------- loại tài khoản khi đăng ký và admin duyệt ----------
+const signupAs = async (email, meta) => (await db.query(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [email, meta])).rows[0].id;
+const prof = async id => (await db.query(`select role::text, status from profiles where id = $1`, [id])).rows[0];
+const st = await signupAs('sv@x.vn', { nickname: 'SV' });
+assert.deepEqual(await prof(st), { role: 'student', status: 'active' });
+assert.equal((await db.query(`select count(*)::int c from role_requests where user_id = $1`, [st])).rows[0].c, 0);
+ok('đăng ký sinh viên: dùng được ngay, không có yêu cầu');
+
+const app = { display_name: 'Anh Nam', gender: 'm', year: '3', province: 'nghean', town: 'Vinh', topics: ['Nhớ nhà', 'Việc học'], intro: 'Người Nghệ, nghe kỹ.' };
+const ln = await signupAs('nam@x.vn', { nickname: 'Nam', requested_role: 'listener', application: app });
+const sp = await signupAs('gs@x.vn', { nickname: 'GS2', requested_role: 'supervisor', application: { full_name: 'Trần B', org: 'Phòng CTSV' } });
+const hk = await signupAs('hack@x.vn', { nickname: 'H', requested_role: 'admin' });
+assert.deepEqual(await prof(ln), { role: 'student', status: 'pending' });
+assert.deepEqual(await prof(sp), { role: 'student', status: 'pending' });
+assert.deepEqual(await prof(hk), { role: 'student', status: 'active' });
+const rq = (await db.query(`select id, email, requested_role, details from role_requests where user_id = $1`, [ln])).rows[0];
+assert.equal(rq.email, 'nam@x.vn'); assert.equal(rq.requested_role, 'listener'); assert.equal(rq.details.display_name, 'Anh Nam');
+ok('đăng ký người lắng nghe/giám sát viên: chờ duyệt, yêu cầu có email và hồ sơ; xin làm admin chỉ thành sinh viên');
+
+const t3 = new Date(Date.now() + 95000e3).toISOString();
+await as(li, `insert into availability (listener_id, starts_at) values ($1, $2)`, [li, t3]);
+await fails(as(ln, `insert into bookings (student_id, listener_id, nickname, starts_at) values ($1, $2, 'Nam', $3)`, [ln, li, t3]), /row-level security/);
+ok('tài khoản chờ duyệt không đặt hẹn được');
+
+assert.equal((await as(ln, `select * from role_requests`)).length, 1);
+assert.equal((await as(s1, `select * from role_requests`)).length, 0);
+await fails(as(ln, `update role_requests set status = 'approved' where user_id = $1`, [ln]), /permission denied/);
+await fails(as(ln, `insert into role_requests (user_id, requested_role) values ($1, 'supervisor')`, [ln]), /permission denied/);
+ok('người xin chỉ xem yêu cầu của mình, không tự duyệt hay tạo yêu cầu được');
+
+await fails(as(sup, `select decide_request($1, true)`, [rq.id]), /Chỉ admin/);
+assert.equal((await as(sup, `select * from admin_users()`)).length, 0);
+ok('giám sát viên không duyệt được và không xem được danh sách tài khoản');
+
+const ad = await signupAs('admin@x.vn', { nickname: 'Admin' });
+await db.query(`update profiles set role = 'admin' where id = $1`, [ad]); // như make-admin.sql
+await as(ad, `select decide_request($1, true)`, [rq.id]);
+assert.deepEqual(await prof(ln), { role: 'listener', status: 'active' });
+const lrow = (await db.query(`select display_name, gender, year, province, town, topics, intro, active from listeners where id = $1`, [ln])).rows[0];
+assert.deepEqual(lrow, { display_name: 'Anh Nam', gender: 'm', year: 3, province: 'nghean', town: 'Vinh', topics: ['Nhớ nhà', 'Việc học'], intro: 'Người Nghệ, nghe kỹ.', active: true });
+assert.equal((await db.query(`select status from role_requests where id = $1`, [rq.id])).rows[0].status, 'approved');
+await fails(as(ad, `select decide_request($1, false)`, [rq.id]), /không còn chờ duyệt/);
+ok('admin duyệt người lắng nghe: thành listener, hồ sơ tạo từ thông tin đăng ký; không duyệt lại được');
+
+await as(ln, `insert into availability (listener_id, starts_at) values ($1, $2)`, [ln, t3]);
+ok('người lắng nghe vừa được duyệt mở khung giờ được');
+
+const rq2 = (await db.query(`select id from role_requests where user_id = $1`, [sp])).rows[0].id;
+await as(ad, `select decide_request($1, false, 'Chưa đủ thông tin')`, [rq2]);
+assert.deepEqual(await prof(sp), { role: 'student', status: 'rejected' });
+assert.equal((await as(sp, `select reason from role_requests`))[0].reason, 'Chưa đủ thông tin');
+ok('admin từ chối: tài khoản bị từ chối, người xin xem được lý do');
+
+const users = await as(ad, `select email, role, status from admin_users()`);
+assert.ok(users.some(u => u.email === 'nam@x.vn' && u.role === 'listener'));
+assert.equal((await as(ad, `select * from bookings`)).length, (await db.query(`select * from bookings`)).rows.length);
+ok('admin xem được mọi tài khoản (kèm email) và mọi lịch hẹn');
+
+await as(ad, `select admin_set_role($1, 'student')`, [ln]);
+assert.deepEqual(await prof(ln), { role: 'student', status: 'active' });
+assert.equal((await db.query(`select active from listeners where id = $1`, [ln])).rows[0].active, false);
+assert.equal((await as(null, `select * from listeners where id = $1`, [ln])).length, 0);
+await as(ad, `select admin_set_role($1, 'listener')`, [ln]);
+assert.equal((await db.query(`select active from listeners where id = $1`, [ln])).rows[0].active, true);
+await fails(as(ad, `select admin_set_role($1, 'listener')`, [s1]), /chưa có hồ sơ/);
+await fails(as(ad, `select admin_set_role($1, 'student')`, [ad]), /chính mình/);
+await fails(as(s1, `select admin_set_role($1, 'admin')`, [s1]), /Chỉ admin/);
+ok('admin gỡ và trả quyền người lắng nghe (giữ hồ sơ); không tự đổi vai trò mình; người khác không gọi được');
+
+// ---------- admin xoá tài khoản ----------
+const count = async (sql, p = []) => (await db.query(`select count(*)::int c from ${sql}`, p)).rows[0].c;
+await fails(as(sup, `select admin_delete_user($1)`, [s2]), /Chỉ admin/);
+await fails(as(s1, `select admin_delete_user($1)`, [s2]), /Chỉ admin/);
+await fails(as(ad, `select admin_delete_user($1)`, [ad]), /chính mình/);
+await fails(as(ad, `select admin_delete_user($1)`, ['00000000-0000-0000-0000-000000000000']), /Không tìm thấy/);
+ok('chỉ admin xoá được tài khoản, không tự xoá mình, báo rõ khi không có tài khoản');
+
+// giám sát viên từng xử lý cảnh báo và có ca trực: cảnh báo vẫn giữ, chỉ bỏ tên người xử lý
+assert.equal(await count(`safety_alerts where resolved_by = $1`, [sup]), 1);
+await as(ad, `select admin_delete_user($1)`, [sup]);
+assert.equal(await count(`auth.users where id = $1`, [sup]), 0);
+assert.equal(await count(`profiles where id = $1`, [sup]), 0);
+assert.equal(await count(`supervisor_shifts`), 0);
+assert.equal(await count(`safety_alerts where id = $1 and resolved_by is null and notes = 'Đã tiếp quản'`, [al.id]), 1);
+ok('xoá giám sát viên: mất tài khoản và ca trực, cảnh báo đã xử lý vẫn còn');
+
+// người lắng nghe có lịch hẹn, cảnh báo, đánh giá, báo cáo, khung giờ
+const before = { bookings: await count(`bookings`), mine: await count(`bookings where listener_id = $1`, [li]), lnSlots: await count(`availability where listener_id = $1`, [ln]) };
+assert.ok(before.mine >= 3);
+await as(ad, `select admin_delete_user($1)`, [li]);
+assert.equal(await count(`auth.users where id = $1`, [li]), 0);
+assert.equal(await count(`listeners where id = $1`, [li]), 0);
+assert.equal(await count(`availability where listener_id = $1`, [li]), 0);
+assert.equal(await count(`bookings where listener_id = $1`, [li]), 0);
+assert.equal(await count(`bookings`), before.bookings - before.mine);
+assert.equal(await count(`safety_alerts`), 0); assert.equal(await count(`ratings`), 0); assert.equal(await count(`listener_reports`), 0);
+assert.equal(await count(`profiles where id in ($1, $2)`, [s1, s2]), 2);
+assert.equal(await count(`availability where listener_id = $1`, [ln]), before.lnSlots);
+ok('xoá người lắng nghe: mất lịch hẹn của họ kèm cảnh báo, đánh giá, báo cáo; sinh viên và người lắng nghe khác giữ nguyên');
+
+await as(ad, `select admin_delete_user($1)`, [sp]);
+assert.equal(await count(`role_requests where user_id = $1`, [sp]), 0);
+assert.equal(await count(`profiles where id = $1`, [ad]), 1);
+ok('xoá người xin bị từ chối: mất cả yêu cầu; admin vẫn còn');
 
 await db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
 ok('chạy lại schema.sql lần hai không lỗi');
