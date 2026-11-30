@@ -248,6 +248,54 @@
       <div class="m-acts"><button class="btn btn-a" data-close onclick="setTimeout(()=>document.dispatchEvent(new CustomEvent('ul:toast',{detail:'Tụi mình sẽ mở đơn đăng ký sớm – cảm ơn bạn!'})),60)">Mình muốn tham gia</button></div>`);
   }
   document.addEventListener('ul:toast', e => toast(e.detail));
+
+  /* ---------- tài khoản (Supabase). Chưa cấu hình trong data.js thì ẩn, web chạy như bản demo ---------- */
+  const sb = window.SUPABASE && SUPABASE.url && window.supabase ? supabase.createClient(SUPABASE.url, SUPABASE.anonKey) : null;
+  const ROLE = { student: 'Sinh viên', listener: 'Người lắng nghe', supervisor: 'Giám sát viên' };
+  let me = null; // { user, profile: { role, nickname } }
+  function renderAcct() { const b = $('#acct'); b.hidden = !sb; b.textContent = me ? (me.profile?.nickname || 'Tài khoản') : 'Đăng nhập'; }
+  async function loadMe(session) {
+    me = session ? { user: session.user, profile: (await sb.from('profiles').select('role, nickname').eq('id', session.user.id).maybeSingle()).data } : null;
+    renderAcct();
+  }
+  // gọi Supabase ngay trong callback có thể treo, nên đẩy ra sau
+  if (sb) sb.auth.onAuthStateChange((_e, s) => setTimeout(() => loadMe(s), 0));
+  renderAcct();
+  $('#acct').addEventListener('click', () => me ? openAccount() : openAuth('in'));
+  function openAuth(mode) {
+    const up = mode === 'up';
+    modal(`<p class="eyebrow">Tài khoản ULISTEN</p><h3 id="modalTitle">${up ? 'Tạo tài khoản' : 'Đăng nhập'}</h3>
+      <form id="authF" novalidate>
+        ${up ? `<div class="field"><label for="aNick">Tên gọi</label><input id="aNick" maxlength="20" required autocomplete="nickname" placeholder="Ví dụ: Lan"><small>Người lắng nghe sẽ gọi bạn bằng tên này. Không cần tên thật.</small></div>` : ''}
+        <div class="field"><label for="aMail">Email</label><input id="aMail" type="email" required autocomplete="email"></div>
+        <div class="field"><label for="aPass">Mật khẩu</label><input id="aPass" type="password" required minlength="8" autocomplete="${up ? 'new-password' : 'current-password'}">${up ? '<small>Ít nhất 8 ký tự.</small>' : ''}</div>
+        <p id="aMsg" role="alert" style="font-size:13.5px;min-height:1em"></p>
+        <div class="m-acts"><button type="button" class="btn btn-g" id="aSwitch">${up ? 'Đã có tài khoản' : 'Tạo tài khoản mới'}</button><button class="btn btn-a" id="aGo">${up ? 'Đăng ký' : 'Đăng nhập'}</button></div>
+      </form>`, c => {
+      $('#aSwitch', c).addEventListener('click', () => openAuth(up ? 'in' : 'up'));
+      $('#authF', c).addEventListener('submit', async e => {
+        e.preventDefault();
+        const msg = $('#aMsg', c), go = $('#aGo', c), email = $('#aMail', c).value.trim(), password = $('#aPass', c).value, nick = up ? $('#aNick', c).value.trim() : '';
+        if (up && !nick) { msg.textContent = 'Hãy nhập tên gọi.'; return; }
+        if (!/^\S+@\S+\.\S+$/.test(email)) { msg.textContent = 'Email chưa đúng.'; return; }
+        if (password.length < 8) { msg.textContent = 'Mật khẩu cần ít nhất 8 ký tự.'; return; }
+        go.disabled = true; msg.textContent = '';
+        try {
+          const { data, error } = up ? await sb.auth.signUp({ email, password, options: { data: { nickname: nick } } }) : await sb.auth.signInWithPassword({ email, password });
+          if (error) throw error;
+          if (up && !data.session) { msg.textContent = 'Đã gửi email xác nhận. Mở email rồi quay lại đăng nhập nhé.'; return; }
+          closeModal(); toast(up ? 'Đã tạo tài khoản.' : 'Đã đăng nhập.');
+        } catch (err) {
+          msg.textContent = /invalid login/i.test(err.message) ? 'Email hoặc mật khẩu chưa đúng.' : /already registered/i.test(err.message) ? 'Email này đã có tài khoản – hãy đăng nhập.' : /fetch|network/i.test(err.message) ? 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.' : 'Có lỗi: ' + err.message;
+        } finally { go.disabled = false; }
+      });
+    });
+  }
+  function openAccount() {
+    modal(`<p class="eyebrow">${esc(ROLE[me.profile?.role] || 'Tài khoản')}</p><h3 id="modalTitle">${esc(me.profile?.nickname || 'Tài khoản của bạn')}</h3><p>${esc(me.user.email)}</p>
+      <div class="m-acts"><button class="btn btn-g" data-close>Đóng</button><button class="btn btn-a" id="aOut">Đăng xuất</button></div>`,
+      c => $('#aOut', c).addEventListener('click', async () => { await sb.auth.signOut(); closeModal(); toast('Đã đăng xuất.'); }));
+  }
   document.addEventListener('click', e => { const s = e.target.closest('[data-scroll]'); if (!s) return; e.preventDefault(); const go = () => document.getElementById(s.dataset.scroll).scrollIntoView({ behavior: 'smooth' }); if (route().view !== 'home' || map.level !== 'country') { nav('#/'); setTimeout(go, 350); } else go(); });
 
   /* ==========================================================================

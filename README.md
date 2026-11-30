@@ -24,6 +24,7 @@ Gần như mọi nội dung nằm trong **`js/data.js`**:
 
 | Mục | Biến | Ghi chú |
 |---|---|---|
+| Kết nối máy chủ (đăng nhập, cơ sở dữ liệu) | `SUPABASE` | Làm theo [`supabase/SETUP-SUPABASE.md`](supabase/SETUP-SUPABASE.md). Để trống thì chạy như bản demo |
 | Câu nói chung đã thu âm | `COMMON_LINE` | Thay bằng đúng câu nhóm đã thu |
 | File ghi âm theo tỉnh | `VOICES` | Đặt file `.mp3` vào thư mục `audio/`, khoá là mã tỉnh mới |
 | Tỉnh "đang thu âm" | `VOICES_SOON` | |

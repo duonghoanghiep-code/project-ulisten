@@ -3,6 +3,11 @@
    Nhóm chỉ cần sửa file này để cập nhật tiếng quê, người lắng nghe, câu nói chung.
    ========================================================================== */
 
+/* Kết nối Supabase (xem supabase/SETUP-SUPABASE.md). Để trống thì web chạy như bản demo, không có đăng nhập.
+   url: chỉ địa chỉ dự án, không kèm /rest/v1. anonKey: khoá "Publishable" (sb_publishable_…) hoặc "anon" cũ – được phép công khai.
+   KHÔNG dán khoá "Secret" (sb_secret_…) hay service_role vào file này. */
+window.SUPABASE = { url: 'https://vjpcraxdikwpptxhxlfq.supabase.co', anonKey: 'sb_publishable_uHL3-MX2J92wVKox00LpKQ_b_iWMI61' };
+
 /* Câu nói chung đã thu âm bằng nhiều giọng tỉnh.
    TODO(nhóm): thay bằng đúng câu nhóm đã thu. */
 window.COMMON_LINE = 'Chào em!';
