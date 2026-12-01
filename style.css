@@ -537,6 +537,8 @@ body:is([data-view=home],[data-view=explore],[data-view=book],[data-view=wait],[
 .msg{max-width:88%;padding:10px 14px;border-radius:16px 16px 16px 6px;background:var(--surf-2);font-size:14.5px;line-height:1.55;color:var(--ink-1)}
 .msg.me{align-self:flex-end;border-radius:16px 16px 6px 16px;background:var(--amb-fill);color:var(--amb-ink)}
 .chat-quick{margin-bottom:10px}
+.typing{display:inline-block;letter-spacing:3px;animation:blink 1.2s ease-in-out infinite}
+@keyframes blink{50%{opacity:.35}}
 .chat-in{display:flex;gap:8px}
 .chat-in input{flex:1;min-width:0;height:44px;border-radius:999px;border:1.5px solid var(--line-2);background:var(--paper);padding:0 16px;font-size:15px;outline:0}
 .chat-in input:focus{border-color:var(--amb)}

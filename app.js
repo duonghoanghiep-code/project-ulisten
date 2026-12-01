@@ -1353,16 +1353,18 @@
   // ---------- trợ lý tự động (chỉ nhắn tin) ----------
   // Ngoài ca trực: chỉ tiếp nhận – giờ mở cửa, đặt lịch vào ca gần nhất, chỉ đường khi cần giúp gấp; không trò chuyện tâm sự.
   // Trong hàng chờ: ở cạnh bạn trong lúc chờ (thở chậm, xem giờ trống), nói rõ mình không thay được người lắng nghe.
-  // shortcut: trả lời theo từ khoá, chưa dùng mô hình ngôn ngữ; muốn trò chuyện tự nhiên hơn cần máy chủ gọi API (khoá API không được để trên web).
+  // Tin nhắn tự do do Gemini trả lời qua Edge Function "assistant" (khoá API nằm ở máy chủ). Nút trả lời nhanh và dấu hiệu nguy hiểm
+  // được xử lý ngay trên trang, không chờ mạng. Hàm chưa deploy, lỗi hoặc quá tải thì quay về trả lời theo từ khoá.
+  let aiOff = false; // máy chủ chưa cấu hình trợ lý: thôi gọi lại trong phiên này
   function openAssistant(mode) {
     const q = mode === 'queue', inShift = inShiftNow();
     modal(`<p class="eyebrow">Trợ lý ULISTEN · tự động</p><h3 id="modalTitle">${q ? 'Trò chuyện tạm trong lúc chờ' : 'Giờ trực và đặt lịch'}</h3>
       <div class="chat" id="chat" aria-live="polite"></div>
       <div class="chips chat-quick" id="chatQuick"></div>
       <form class="chat-in" id="chatF"><input id="chatTxt" maxlength="300" autocomplete="off" placeholder="Nhập tin nhắn…" aria-label="Tin nhắn cho trợ lý"><button class="btn btn-a btn-s">Gửi</button></form>
-      <p class="chat-note">Trợ lý là chương trình tự động, không phải người lắng nghe. Tin nhắn không được lưu lại.</p>`, c => {
-      const box = $('#chat', c);
-      const say = (html, who = 'bot') => { const p = document.createElement('div'); p.className = 'msg ' + who; p.innerHTML = html; box.appendChild(p); box.scrollTop = box.scrollHeight; };
+      <p class="chat-note">Trợ lý là AI tự động (Gemini của Google), không phải người lắng nghe. Tin nhắn bạn gõ được gửi tới Google để soạn câu trả lời; ULISTEN không lưu lại. Đừng gửi họ tên thật, số điện thoại hay địa chỉ.</p>`, c => {
+      const box = $('#chat', c), history = [];
+      const say = (html, who = 'bot') => { const p = document.createElement('div'); p.className = 'msg ' + who; p.innerHTML = html; box.appendChild(p); box.scrollTop = box.scrollHeight; history.push({ role: who === 'me' ? 'user' : 'model', text: p.textContent }); return p; };
       const quick = list => $('#chatQuick', c).innerHTML = list.map(([k, t]) => `<button type="button" class="chip" data-k="${k}">${t}</button>`).join('');
       const hours = () => `ULISTEN trực mỗi tối <b>20:00 – 23:00 giờ Việt Nam</b>${abroad() ? ` (<b>${shiftWindow()}</b> giờ nơi bạn ở)` : ''}. Bạn đặt lịch trước tối đa 7 tối, mỗi cuộc gọi 15, 20 hoặc 30 phút, không cần tài khoản.`;
       const book = () => { const e = earliestAny(L); if (!e) return 'Hiện chưa có khung giờ trống nào trong 7 tối tới. Bạn quay lại sau nhé.'; const t = +slotAt(e.day, e.i), lt = loc(t);
@@ -1380,7 +1382,24 @@
       else if (!inShift) { say('Chào bạn, mình là trợ lý tự động của ULISTEN. Bây giờ là ngoài giờ trực (20:00 – 23:00 giờ Việt Nam), nên mình chỉ giúp bạn xem giờ mở cửa và đặt lịch vào ca gần nhất – mình không trò chuyện tâm sự.'); quick([['hours', 'Giờ mở cửa'], ['book', 'Đặt lịch ca gần nhất'], ['help', 'Mình cần giúp ngay']]); }
       else { say('Bây giờ đang trong giờ trực, bạn có thể nói chuyện với một người lắng nghe thật. Mình giúp bạn xem giờ trống và đặt lịch.'); quick([['book', 'Giờ trống gần nhất'], ['hours', 'Giờ mở cửa'], ['help', 'Mình cần giúp ngay']]); }
       $('#chatQuick', c).addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; say(esc(b.textContent), 'me'); say(ANSWER[b.dataset.k]()); });
-      $('#chatF', c).addEventListener('submit', e => { e.preventDefault(); const inp = $('#chatTxt', c), t = inp.value.trim(); if (!t) return; inp.value = ''; say(esc(t), 'me'); say(ANSWER[intent(t)]()); });
+      // ca trống gần nhất, gửi kèm để AI gợi ý đúng giờ (chỉ để trả lời, máy chủ không lưu)
+      const nextText = () => { const e = earliestAny(L); return e ? `${e.l.name} (quê ${PROV[e.l.prov].n}) lúc ${SLOTS[e.i]} ${dayName(e.day)} giờ Việt Nam${loc(+slotAt(e.day, e.i)) ? ', tức ' + loc(+slotAt(e.day, e.i)) : ''}` : ''; };
+      const send = $('#chatF button', c);
+      $('#chatF', c).addEventListener('submit', async e => {
+        e.preventDefault(); const inp = $('#chatTxt', c), t = inp.value.trim(); if (!t) return; inp.value = ''; say(esc(t), 'me');
+        const k = intent(t);
+        if (k === 'help' || !sb || aiOff) { say(ANSWER[k]()); return; } // nguy hiểm: trả lời ngay, không chờ AI
+        const wait = say('<span class="typing" aria-label="Trợ lý đang soạn">…</span>'); history.pop(); send.disabled = true;
+        let reply = null;
+        try {
+          const { data, error } = await sb.functions.invoke('assistant', { body: { mode: q ? 'queue' : inShift ? 'inshift' : 'intake', history: history.slice(-12), context: { next: nextText(), sos: sosLine() } } });
+          if (error) { const st = error.context?.status; if (!st || st === 404 || st === 503) aiOff = true; throw error; } // chưa deploy hoặc chưa cấu hình: thôi gọi tới khi tải lại trang
+          reply = data?.reply;
+        } catch (err) { console.warn('assistant', err); }
+        send.disabled = false; wait.remove();
+        if (reply) { say(esc(reply)); if (k === 'book') say(book()); } // muốn đặt lịch: kèm luôn nút đặt ca gần nhất
+        else say(ANSWER[k]());
+      });
     });
   }
   $('#statusChip').addEventListener('click', () => openAssistant());

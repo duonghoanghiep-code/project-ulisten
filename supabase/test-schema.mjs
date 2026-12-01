@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const db = new PGlite();
 // Giả lập phần Supabase có sẵn: vai trò anon/authenticated, bảng auth.users, hàm auth.uid(), quyền mặc định
 await db.exec(`
-  create role anon nologin; create role authenticated nologin;
+  create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   create schema auth;
   create table auth.users (id uuid primary key default gen_random_uuid(), email text, raw_user_meta_data jsonb default '{}', last_sign_in_at timestamptz,
     is_anonymous boolean not null default false, instance_id uuid, aud text, role text, encrypted_password text, email_confirmed_at timestamptz,
@@ -127,7 +127,18 @@ assert.equal((await as(s2, `select * from booking_contacts`)).length, 0);
 assert.equal((await as(s1, `select email from booking_contacts`))[0].email, 'lan@vidu.com');
 assert.equal((await as(sup, `select email from booking_contacts where booking_id = $1`, [b3.id]))[0].email, 'lan@vidu.com');
 await fails(as(null, `select * from booking_contacts`), /permission denied/);
-ok('email đặt lịch: sinh viên và giảng viên giám sát xem được; người lắng nghe, người khác, khách thì không');
+await fails(as(s1, `insert into booking_contacts (booking_id, email, reminded_at) values ($1, 'lan@vidu.com', now())`, [b1.id]), /permission denied/);
+await fails(as(s1, `update booking_contacts set reminded_at = now() where booking_id = $1`, [b3.id]), /permission denied/);
+// hàm send-reminders (vai trò service_role) đọc email kèm lịch hẹn, tên người lắng nghe và ghi lúc đã gửi
+await db.exec('set role service_role;');
+try {
+  const due = (await db.query(`select c.email, b.call_code, l.display_name from booking_contacts c join bookings b on b.id = c.booking_id join listeners l on l.id = b.listener_id where c.booking_id = $1`, [b3.id])).rows;
+  assert.equal(due[0].email, 'lan@vidu.com');
+  await db.query(`update booking_contacts set confirmed_at = now(), reminded_at = now() where booking_id = $1`, [b3.id]);
+  await assert.rejects(db.query(`update booking_contacts set email = 'x@y.vn' where booking_id = $1`, [b3.id]), /permission denied/);
+} finally { await db.exec('reset role;'); }
+await db.query(`update booking_contacts set confirmed_at = null, reminded_at = null where booking_id = $1`, [b3.id]);
+ok('email đặt lịch: sinh viên và giảng viên giám sát xem được; người lắng nghe, người khác, khách thì không; hàm gửi email đọc được và chỉ ghi được lúc đã gửi');
 
 await fails(as(s1, `insert into ratings (booking_id, student_id, listener_score) values ($1, $2, 1)`, [b3.id, s1]), /row-level security/);
 await fails(as(s2, `insert into ratings (booking_id, student_id, listener_score) values ($1, $2, 1)`, [b2.id, s2]), /row-level security/);

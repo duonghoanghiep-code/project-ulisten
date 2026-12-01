@@ -128,6 +128,9 @@ create table if not exists public.booking_contacts (
   booking_id uuid primary key references public.bookings (id) on delete cascade,
   email      text not null check (char_length(email) <= 254 and email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$')
 );
+-- Lúc đã gửi email xác nhận và email nhắc (hàm send-reminders ghi, dùng khoá service role)
+alter table public.booking_contacts add column if not exists confirmed_at timestamptz;
+alter table public.booking_contacts add column if not exists reminded_at timestamptz;
 
 -- ---------- ca trực của giám sát viên ----------
 create table if not exists public.supervisor_shifts (
@@ -250,7 +253,13 @@ grant select on public.listeners to anon, authenticated;
 grant update (intro, topics, hobbies, active, town) on public.listeners to authenticated;
 revoke all on public.booking_contacts from anon;
 revoke update, delete on public.booking_contacts from authenticated;
-grant select, insert on public.booking_contacts to authenticated;
+revoke insert on public.booking_contacts from authenticated;
+grant select on public.booking_contacts to authenticated;
+-- Hàm send-reminders đọc lịch có email và ghi lúc đã gửi bằng vai trò service_role (bỏ qua RLS nhưng vẫn cần quyền bảng;
+-- dự án Supabase mới không tự cấp quyền cho bảng mới)
+grant select, update (confirmed_at, reminded_at) on public.booking_contacts to service_role;
+grant select on public.bookings, public.listeners to service_role;
+grant insert (booking_id, email) on public.booking_contacts to authenticated; -- sinh viên không tự đánh dấu "đã gửi"
 revoke all on public.bookings from anon;
 revoke update on public.bookings from authenticated;
 grant select, insert on public.bookings to authenticated;
