@@ -1,6 +1,6 @@
 /* ==========================================================================
    ULISTEN — giao diện "Mộc"
-   Giấy dó, gạch nung, lá chuối. Tiêu đề Fraunces (có chân, mềm), thân Be Vietnam Pro.
+   Giấy dó, gạch nung, lá chuối. Phông Lexend cho cả tiêu đề và nội dung.
    Thẻ bo không đều như đồ thủ công, nút viên thuốc, đường sóng ngăn các phần.
    ========================================================================== */
 
@@ -18,7 +18,7 @@
   --amb-fill:#f8b866; --amb-ink:#2b1606;
   --leaf:#6fd0c4; --leaf-rgb:111,208,196; --leaf-fill:#6fd0c4; --leaf-ink:#06201d;
   /* trạng thái */
-  --red:#ff9a8c; --red-rgb:255,154,140; --end:#d64a3e; --end-rgb:214,74,62; --ok:#6fd0c4; --ok-rgb:111,208,196;
+  --red:#ff9a8c; --red-rgb:255,154,140; --end:#c0392f; --end-rgb:192,57,47; --ok:#6fd0c4; --ok-rgb:111,208,196;
   /* lớp nền trong suốt, bóng */
   --bg-rgb:11,14,36; --elev-rgb:21,26,63; --glow-rgb:60,48,130; --scrim-rgb:4,5,16; --shadow-rgb:0,0,0; --sk:1;
   --hero-1:#151a45; --hero-2:#0f1330; --call-1:#1b1f4d; --call-2:#11153a; --modal-1:#161b42; --modal-2:#12163a;
@@ -37,8 +37,8 @@
   --ease:cubic-bezier(.3,.7,.2,1);
   --gut:clamp(16px,4vw,60px);
   --top-h:76px;
-  --f-display:'Fraunces',Georgia,'Times New Roman',serif;
-  --f-body:'Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --f-display:'Lexend',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --f-body:'Lexend',system-ui,-apple-system,'Segoe UI',sans-serif;
 }
 :root[data-theme=light]{
   color-scheme:light;
@@ -75,8 +75,8 @@ svg{display:block}
 
 /* ---------- phần tử cơ bản ---------- */
 .eyebrow{font-size:12.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--amb);font-weight:600;margin:0}
-h1,h2,h3,h4{margin:0;font-family:var(--f-display);font-weight:500;letter-spacing:-.01em;font-optical-sizing:auto}
-h1 em,h2 em,h3 em{font-style:italic;font-weight:500;color:var(--amb)}
+h1,h2,h3,h4{margin:0;font-family:var(--f-display);font-weight:500;letter-spacing:-.015em}
+h1 em,h2 em,h3 em{font-style:normal;font-weight:500;color:var(--amb)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:50px;padding:0 26px;border-radius:999px;font-weight:600;font-size:16px;white-space:nowrap;text-decoration:none;transition:transform .2s var(--ease),box-shadow .2s,background .2s,border-color .2s,filter .2s}
 .btn:active{transform:scale(.97)}
 .btn-a{background:var(--amb-fill);color:var(--amb-ink);box-shadow:0 8px 18px -10px rgba(var(--amb-rgb),.9)}
@@ -124,7 +124,7 @@ button.chip:hover{border-color:var(--ink-3);color:var(--ink-1)}
 .hero::after{width:min(520px,60vw);aspect-ratio:1;right:-10%;top:30%;border-radius:58% 42% 38% 62%/52% 60% 40% 48%;background:var(--blob-2)}
 .hero-copy{position:relative;z-index:4;width:min(780px,100%);padding:clamp(40px,8vh,88px) var(--gut) 0;text-align:center}
 .hero h1{font-size:clamp(34px,4.4vw,60px);line-height:1.08;margin:18px 0 16px}
-.tagline{font-size:16px;color:var(--ink-2);font-weight:400;letter-spacing:.01em;margin:0 0 32px;font-style:italic;font-family:var(--f-display)}
+.tagline{font-size:16px;color:var(--ink-2);font-weight:400;letter-spacing:.01em;margin:0 0 32px}
 .hero .search{width:100%;max-width:640px;margin:0 auto;text-align:left}
 .search{position:relative;display:flex;align-items:center;gap:12px;height:60px;padding:0 16px 0 22px;border-radius:999px;background:var(--paper);border:1.5px solid var(--line-2);transition:border-color .2s,background .2s,box-shadow .2s}
 .search:focus-within{border-color:var(--amb);box-shadow:0 0 0 5px rgba(var(--amb-rgb),.1)}
@@ -373,6 +373,10 @@ button.vc:hover{border-color:var(--line-2);transform:translateY(-2px)}
 .lc .grow,.who-pick .grow{flex:1;min-width:0;display:flex;flex-direction:column}
 .lc .nm,.who-pick .nm{font-family:var(--f-display);font-size:19px;font-weight:500}
 .lc .intro,.who-pick .intro{font-size:13.5px;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5;margin-top:2px}
+.lc .home,.who-pick .home{font-size:13.5px;color:var(--amb);font-weight:500;margin-top:1px}
+.lc .tags,.who-pick .tags{margin-top:8px}
+.lc .intro,.who-pick .intro{margin-top:8px;-webkit-line-clamp:3}
+.who-pick .intro{display:block}
 .lc-free{flex:none;display:flex;flex-direction:column;align-items:flex-end;text-align:right}
 .lc-free b{color:var(--leaf);font-weight:600;font-size:15px} .lc-free small{font-size:13px;color:var(--ink-3)}
 .who-pick{margin-bottom:22px}
@@ -478,7 +482,7 @@ button.vc:hover{border-color:var(--line-2);transform:translateY(-2px)}
 .ava .core{position:absolute;left:50%;top:50%;width:40%;height:40%;transform:translate(-50%,-50%);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:clamp(40px,5vw,64px);font-weight:400;color:var(--amb-ink);background:var(--orb);box-shadow:0 0 90px 10px rgba(var(--amb-rgb),.38);color:var(--orb-ink)}
 .call .nm{font-family:var(--f-display);font-size:34px;font-weight:500;margin-top:-20px}
 .call .meta{font-size:15px;color:var(--ink-2);margin-top:6px}
-.call .clock{font-family:var(--f-display);font-size:46px;font-weight:500;letter-spacing:.02em;margin-top:16px;color:var(--amb);font-variant-numeric:tabular-nums}
+.call .clock{font-family:var(--f-display);font-size:15px;font-weight:400;letter-spacing:.04em;margin-top:12px;color:var(--ink-3);font-variant-numeric:tabular-nums}
 .call .speaking{font-size:13.5px;color:var(--ink-3);margin-top:6px;min-height:20px}
 .call .connecting .clock{opacity:.4}
 .ctrl{position:fixed;left:0;right:0;bottom:40px;display:flex;justify-content:center;align-items:flex-start;gap:18px;z-index:10}
@@ -512,6 +516,63 @@ button.vc:hover{border-color:var(--line-2);transform:translateY(-2px)}
 .scale b{display:block;font-family:var(--f-display);font-size:24px;font-weight:500;margin-bottom:4px}
 .done .check{justify-content:center;text-align:left;max-width:520px;margin:18px auto}
 .done .rate{margin:22px auto 0} .done .rate .chips{justify-content:center} .done .rate .chip{letter-spacing:1px;color:var(--amb-l)}
+
+/* ---------- nút cố định cho sinh viên: "Mình cần giúp ngay", "Thoát nhanh" ----------
+   Nằm sát mép phải, giữa màn hình: không đè thanh đặt hẹn, thanh tab hay nút cuộc gọi ở dưới. */
+.fab{position:fixed;right:12px;top:50%;transform:translateY(-50%);z-index:60;display:none;flex-direction:column;gap:10px;align-items:flex-end}
+body:is([data-view=home],[data-view=explore],[data-view=book],[data-view=wait],[data-view=call],[data-view=done],[data-view=queue]):not(.staff-call) .fab{display:flex}
+.fab button{display:flex;align-items:center;gap:8px;min-height:46px;padding:0 16px 0 13px;border-radius:999px;font-size:14px;font-weight:600;box-shadow:0 10px 26px -12px rgba(var(--shadow-rgb),calc(.9 * var(--sk)));transition:transform .2s var(--ease),filter .2s}
+.fab button:hover{transform:translateX(-2px);filter:brightness(1.05)}
+.fab svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.fab-help{background:var(--end);color:#fff}
+.fab-exit{background:var(--card);color:var(--ink-1);border:1.5px solid var(--line-2)}
+.fab-exit kbd{font:inherit;font-size:11px;font-weight:500;color:var(--ink-3);border:1px solid var(--line-2);border-radius:6px;padding:0 5px}
+.sos-num{font-size:14px;margin:12px 0 0}
+.status{cursor:pointer}
+/* ---------- ở nước ngoài ---------- */
+.abroad-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.abroad-info{max-width:620px;margin:14px auto 0;font-size:14px;color:var(--ink-2);background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 16px}
+/* ---------- trợ lý tự động ---------- */
+.chat{display:flex;flex-direction:column;gap:8px;max-height:min(46vh,380px);overflow:auto;margin:14px 0 10px;padding:4px 2px}
+.msg{max-width:88%;padding:10px 14px;border-radius:16px 16px 16px 6px;background:var(--surf-2);font-size:14.5px;line-height:1.55;color:var(--ink-1)}
+.msg.me{align-self:flex-end;border-radius:16px 16px 6px 16px;background:var(--amb-fill);color:var(--amb-ink)}
+.chat-quick{margin-bottom:10px}
+.chat-in{display:flex;gap:8px}
+.chat-in input{flex:1;min-width:0;height:44px;border-radius:999px;border:1.5px solid var(--line-2);background:var(--paper);padding:0 16px;font-size:15px;outline:0}
+.chat-in input:focus{border-color:var(--amb)}
+.chat-note{font-size:12.5px;color:var(--ink-3);margin:10px 0 0}
+/* ---------- hàng chờ ---------- */
+.queue{max-width:760px;text-align:center}
+.queue h1{font-size:clamp(28px,3.4vw,40px);line-height:1.15;margin:12px 0 10px}
+.q-stats{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:26px}
+.q-stats .card{padding:22px 18px;display:flex;flex-direction:column;gap:4px}
+.q-stats b{font-size:34px;font-weight:600;color:var(--amb)}
+.q-stats span{font-size:13.5px;color:var(--ink-2)}
+.queue .quick{text-align:left}
+.q-acts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:22px}
+.q-acts .btn{white-space:normal;text-align:center;min-height:54px}
+/* ---------- giới hạn bảo mật, ca trực, U-Care ---------- */
+.privacy{margin:12px 0 4px;padding-left:20px;color:var(--ink-2);font-size:14.5px;line-height:1.7}
+.privacy li{margin-bottom:4px}
+.shift-card{padding:18px 20px;margin-top:18px}
+.shift-row{display:flex;gap:12px;align-items:flex-start;margin-top:10px;font-size:14.5px;color:var(--ink-2)}
+.shift-row small{display:block;font-size:13px;color:var(--ink-3)}
+.shift-row .mt{font-size:13px;color:var(--ink-3)}
+.shift-row .dot{width:10px;height:10px;border-radius:50%;flex:none;margin-top:6px;background:var(--ink-4)}
+.shift-row .dot.on{background:var(--leaf-fill);box-shadow:0 0 0 4px rgba(var(--leaf-rgb),.22)}
+.shift-row .dot.warn{background:var(--amb-fill);box-shadow:0 0 0 4px rgba(var(--amb-rgb),.2)}
+.ucare{max-width:560px;margin:28px auto 0;padding:22px 24px;text-align:left}
+.ucare h3{font-size:22px;margin:4px 0 6px}
+.ucare p{margin:0;color:var(--ink-2);font-size:14.5px}
+.ucare ul{margin:10px 0 0;padding-left:18px;font-size:14.5px}
+.talk-now{background:var(--amb-soft);border-color:var(--amb-line);border-style:solid}
+@media (max-width:860px){
+  .fab{right:8px;top:auto;bottom:calc(96px + env(safe-area-inset-bottom));transform:none}
+  .fab button{min-height:42px;padding:0 12px 0 10px;font-size:13px}
+  .fab-exit kbd{display:none}
+  body:is([data-view=book],[data-view=call]) .fab{bottom:calc(210px + env(safe-area-inset-bottom))} /* trên thanh xác nhận đặt hẹn và nút cuộc gọi */
+  .q-stats,.q-acts{grid-template-columns:1fr}
+}
 
 /* ---------- thanh tab dưới (điện thoại) ---------- */
 .tabbar{display:none}
@@ -568,7 +629,7 @@ button.vc:hover{border-color:var(--line-2);transform:translateY(-2px)}
   .line-card{flex-wrap:wrap;padding:22px;gap:16px} .line-card .wv{display:none}
   .flow{grid-template-columns:1fr} .arr{transform:rotate(90deg);height:36px}
   .slots{grid-template-columns:repeat(2,1fr)}
-  .lc{flex-wrap:wrap} .lc-free{flex-direction:row;gap:8px;align-items:baseline;width:100%;padding-left:68px}
+  .lc{flex-wrap:wrap} .lc-free{flex-direction:row;gap:8px;align-items:baseline;width:100%}
   .wz-top{flex-wrap:wrap} .stepper li:not(.on){font-size:0;gap:0} .stepper li:not(.on) .n{font-size:13px}
   .bar{left:10px;right:10px;bottom:10px;flex-wrap:wrap;padding:14px}
   .filters{padding:20px}

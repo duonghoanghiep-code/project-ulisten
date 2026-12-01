@@ -2,8 +2,9 @@
 -- ULISTEN – cơ sở dữ liệu (Supabase / Postgres)
 -- Chạy một lần trong Supabase → SQL Editor. Chạy lại an toàn trên dự án trống.
 -- Bốn vai trò: student, listener, supervisor, admin.
--- Khi đăng ký, người dùng chọn loại tài khoản. Sinh viên dùng được ngay sau khi xác nhận email;
--- người lắng nghe và giám sát viên gửi yêu cầu (role_requests) và chờ admin duyệt.
+-- Sinh viên không cần tài khoản: khi đặt lịch, web tạo một phiên ẩn danh (Supabase anonymous sign-in,
+-- phải bật trong Authentication → Sign In / Providers) với vai trò student.
+-- Người lắng nghe và giảng viên giám sát gửi đơn (role_requests) và chờ admin duyệt.
 -- Admin đầu tiên gán bằng make-admin.sql. Người dùng không tự nâng quyền được.
 -- ==========================================================================
 
@@ -92,6 +93,8 @@ create table if not exists public.listeners (
   intro        text check (char_length(intro) <= 200),
   active       boolean not null default true
 );
+-- Vài sở thích hiện trên thẻ giới thiệu (ví dụ 'Nghe nhạc ballad')
+alter table public.listeners add column if not exists hobbies text[] not null default '{}';
 
 -- Khung giờ người lắng nghe nhận cuộc gọi
 create table if not exists public.availability (
@@ -119,6 +122,13 @@ create unique index if not exists bookings_no_double
   on public.bookings (listener_id, starts_at) where status <> 'cancelled';
 create index if not exists bookings_student on public.bookings (student_id);
 
+-- Email sinh viên tự nguyện để lại khi đặt lịch: chỉ để nhắc lịch và để giảng viên giám sát liên hệ khi có cảnh báo.
+-- Bảng riêng để người lắng nghe (được đọc lịch hẹn của mình) không thấy email.
+create table if not exists public.booking_contacts (
+  booking_id uuid primary key references public.bookings (id) on delete cascade,
+  email      text not null check (char_length(email) <= 254 and email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$')
+);
+
 -- ---------- ca trực của giám sát viên ----------
 create table if not exists public.supervisor_shifts (
   id            bigint generated always as identity primary key,
@@ -126,6 +136,9 @@ create table if not exists public.supervisor_shifts (
   starts_at     timestamptz not null,
   ends_at       timestamptz not null check (ends_at > starts_at)
 );
+-- closing: giảng viên đã bấm kết thúc ca nhưng còn cuộc gọi đang diễn ra và không ai thay.
+-- Ca đang đóng không tính là "có người trực" (không mở cuộc gọi mới), nhưng các cuộc gọi đang diễn ra vẫn được theo dõi.
+alter table public.supervisor_shifts add column if not exists closing boolean not null default false;
 
 -- ---------- cảnh báo an toàn ----------
 create table if not exists public.safety_alerts (
@@ -177,10 +190,42 @@ create or replace view public.listener_scores as
   from public.ratings r join public.bookings b on b.id = r.booking_id
   group by b.listener_id;
 
+-- Có giảng viên giám sát đang trực (ca chưa hết, không phải ca đang đóng). Không có thì không mở cuộc gọi mới.
 create or replace function public.supervisor_on_duty() returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.supervisor_shifts where now() between starts_at and ends_at)
+  select exists (select 1 from public.supervisor_shifts where now() between starts_at and ends_at and not closing)
 $$;
+-- Trạng thái ca cho người lắng nghe và sinh viên: 'on' có người trực, 'closing' đang đóng ca, 'off' không có ai
+create or replace function public.shift_state() returns text
+language sql stable security definer set search_path = public as $$
+  select case when public.supervisor_on_duty() then 'on'
+              when exists (select 1 from public.supervisor_shifts where now() between starts_at and ends_at) then 'closing'
+              else 'off' end
+$$;
+-- Cuộc gọi còn đang diễn ra (bắt đầu chưa quá 45 phút: dài nhất 30 phút, mở sớm 10 phút)
+create or replace function public.calls_in_progress() returns integer
+language sql stable security definer set search_path = public as $$
+  select count(*)::int from public.bookings where status = 'in_call' and starts_at > now() - interval '45 minutes'
+$$;
+-- Giảng viên kết thúc ca của mình. Nếu không còn ai trực thay mà vẫn có cuộc gọi đang diễn ra:
+-- ca chuyển sang 'closing' (ngừng mở cuộc gọi mới) và chỉ đóng hẳn khi các cuộc gọi đó kết thúc
+-- (trang Giám sát gọi lại hàm này). Trả về 'ended' hoặc 'closing'.
+create or replace function public.end_my_shift() returns text
+language plpgsql security definer set search_path = public as $$
+declare s public.supervisor_shifts;
+begin
+  if not public.is_staff() then raise exception 'Chỉ giảng viên giám sát hoặc admin' using errcode = '42501'; end if;
+  select * into s from public.supervisor_shifts
+    where supervisor_id = auth.uid() and now() between starts_at and ends_at order by starts_at desc limit 1 for update;
+  if not found then return 'ended'; end if;
+  if public.calls_in_progress() > 0 and not exists (
+       select 1 from public.supervisor_shifts o where o.id <> s.id and now() between o.starts_at and o.ends_at and not o.closing) then
+    update public.supervisor_shifts set closing = true where id = s.id;
+    return 'closing';
+  end if;
+  update public.supervisor_shifts set ends_at = greatest(now(), starts_at + interval '1 second'), closing = false where id = s.id;
+  return 'ended';
+end $$;
 
 -- ==========================================================================
 -- Quyền truy cập (RLS). Mặc định chặn hết, chỉ mở đúng phần cần.
@@ -193,6 +238,7 @@ alter table public.supervisor_shifts enable row level security;
 alter table public.safety_alerts     enable row level security;
 alter table public.ratings           enable row level security;
 alter table public.listener_reports  enable row level security;
+alter table public.booking_contacts  enable row level security;
 
 -- Cấp quyền tường minh cho từng bảng (dự án Supabase mới không tự cấp cho bảng mới).
 -- Cột được phép sửa: khoá cứng ở mức quyền, policy chỉ lọc hàng
@@ -201,7 +247,10 @@ grant select on public.profiles to authenticated;
 grant update (nickname, province) on public.profiles to authenticated;
 revoke insert, update, delete on public.listeners from anon, authenticated;
 grant select on public.listeners to anon, authenticated;
-grant update (intro, topics, active, town) on public.listeners to authenticated;
+grant update (intro, topics, hobbies, active, town) on public.listeners to authenticated;
+revoke all on public.booking_contacts from anon;
+revoke update, delete on public.booking_contacts from authenticated;
+grant select, insert on public.booking_contacts to authenticated;
 revoke all on public.bookings from anon;
 revoke update on public.bookings from authenticated;
 grant select, insert on public.bookings to authenticated;
@@ -260,9 +309,19 @@ create policy bookings_student_cancel on public.bookings for update to authentic
   using (student_id = auth.uid() and status = 'booked')
   with check (student_id = auth.uid() and status = 'cancelled');
 drop policy if exists bookings_listener_status on public.bookings;
+-- Bắt đầu cuộc gọi (chuyển sang in_call) chỉ khi có giảng viên giám sát đang trực
 create policy bookings_listener_status on public.bookings for update to authenticated
   using (listener_id = auth.uid() and status in ('booked', 'in_call'))
-  with check (listener_id = auth.uid() and status in ('in_call', 'completed', 'no_show'));
+  with check (listener_id = auth.uid() and status in ('in_call', 'completed', 'no_show')
+              and (status <> 'in_call' or public.supervisor_on_duty()));
+
+-- booking_contacts: sinh viên để lại email cho lịch hẹn của mình; chỉ sinh viên đó và giảng viên giám sát, admin đọc được
+drop policy if exists contacts_insert on public.booking_contacts;
+create policy contacts_insert on public.booking_contacts for insert to authenticated
+  with check (exists (select 1 from public.bookings b where b.id = booking_id and b.student_id = auth.uid()));
+drop policy if exists contacts_read on public.booking_contacts;
+create policy contacts_read on public.booking_contacts for select to authenticated
+  using (public.is_staff() or exists (select 1 from public.bookings b where b.id = booking_id and b.student_id = auth.uid()));
 
 -- supervisor_shifts
 drop policy if exists shifts_supervisor on public.supervisor_shifts;
@@ -289,9 +348,10 @@ create policy alerts_resolve on public.safety_alerts for update to authenticated
 
 -- ratings: sinh viên chấm một lần cho cuộc hẹn của mình
 drop policy if exists ratings_insert on public.ratings;
+-- chỉ chấm cho cuộc gọi đã bắt đầu: không cần tài khoản nữa, nên không để ai đặt hẹn rồi chấm điểm người lắng nghe mà không gọi
 create policy ratings_insert on public.ratings for insert to authenticated
   with check (student_id = auth.uid()
-    and exists (select 1 from public.bookings b where b.id = booking_id and b.student_id = auth.uid()));
+    and exists (select 1 from public.bookings b where b.id = booking_id and b.student_id = auth.uid() and b.status in ('in_call', 'completed')));
 drop policy if exists ratings_read on public.ratings;
 create policy ratings_read on public.ratings for select to authenticated
   using (student_id = auth.uid() or public.is_staff());
@@ -329,7 +389,7 @@ begin
   if approve then
     update public.profiles set role = r.requested_role::public.user_role, status = 'active' where id = r.user_id;
     if r.requested_role = 'listener' then
-      insert into public.listeners (id, display_name, gender, year, province, town, topics, intro)
+      insert into public.listeners (id, display_name, gender, year, province, town, topics, hobbies, intro)
       values (r.user_id,
               coalesce(nullif(left(trim(d ->> 'display_name'), 40), ''), 'Người lắng nghe'),
               case when d ->> 'gender' in ('f', 'm') then d ->> 'gender' end,
@@ -337,6 +397,7 @@ begin
               coalesce(nullif(d ->> 'province', ''), 'hanoi'),
               nullif(left(trim(d ->> 'town'), 60), ''),
               coalesce(array(select left(x, 40) from jsonb_array_elements_text(case when jsonb_typeof(d -> 'topics') = 'array' then d -> 'topics' else '[]' end) x limit 8), '{}'),
+              coalesce(array(select left(trim(x), 40) from jsonb_array_elements_text(case when jsonb_typeof(d -> 'hobbies') = 'array' then d -> 'hobbies' else '[]' end) x where trim(x) <> '' limit 5), '{}'),
               nullif(left(trim(d ->> 'intro'), 200), ''))
       on conflict (id) do update set active = true;
     end if;
@@ -354,7 +415,8 @@ returns table (id uuid, email text, nickname text, role text, status text, creat
 language sql stable security definer set search_path = public as $$
   select p.id, u.email::text, p.nickname, p.role::text, p.status, p.created_at, u.last_sign_in_at
   from public.profiles p join auth.users u on u.id = p.id
-  where public.is_admin()
+  where public.is_admin() and not coalesce(u.is_anonymous, false) -- phiên ẩn danh của sinh viên không phải tài khoản
+
   order by p.created_at desc
 $$;
 

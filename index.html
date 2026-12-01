@@ -11,7 +11,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=Fraunces:ital,opsz,wght@0,9..144,400..600;1,9..144,400..600&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@300..600&display=swap">
   <link rel="stylesheet" href="style.css">
   <script>
     /* Chọn chế độ sáng/tối trước khi vẽ trang (tránh nháy màu): lựa chọn đã lưu, nếu chưa có thì theo cài đặt máy */
@@ -43,7 +43,7 @@
     <a href="#/" data-scroll="an-toan">An toàn</a>
   </nav>
   <div class="top-r">
-    <span class="chip status" id="statusChip"><span class="live"></span><span>Tối nay mở 20:00 – 23:00</span></span>
+    <button type="button" class="chip status" id="statusChip" title="Hỏi trợ lý về giờ trực và đặt lịch"><span class="live"></span><span>Tối nay mở 20:00 – 23:00</span></button>
     <button class="theme-btn" id="themeBtn" type="button" aria-label="Chuyển sang chế độ sáng" title="Chế độ sáng/tối">
       <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg>
       <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
@@ -74,7 +74,9 @@
         <button class="chip" data-region="bac">Miền Bắc</button>
         <button class="chip" data-region="trung">Miền Trung</button>
         <button class="chip" data-region="nam">Miền Nam</button>
+        <button class="chip abroad-btn" id="abroadBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>Mình đang ở nước ngoài</button>
       </div>
+      <p class="abroad-info" id="abroadInfo" hidden></p>
       <ul class="trust">
         <li><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>Gọi ngay trên web</li>
         <li><svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>Không cần số điện thoại</li>
@@ -129,7 +131,7 @@
       <article class="card"><span class="ic-c"><svg viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><path d="M4 15h3v5.5H5.5A1.5 1.5 0 0 1 4 19zM20 15h-3v5.5h1.5A1.5 1.5 0 0 0 20 19z"/></svg></span><h4>Lắng nghe tích cực</h4><p>Nghe để hiểu, không vội khuyên hay phán xét.</p></article>
       <article class="card"><span class="ic-c"><svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg></span><h4>Giữ bí mật</h4><p>Hiểu rõ giới hạn bảo mật và cách nói rõ với người gọi.</p></article>
       <article class="card"><span class="ic-c"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8v.2"/></svg></span><h4>Nhận diện dấu hiệu</h4><p>Nhận ra khi một buổi tối nặng nề hơn một cuộc trò chuyện.</p></article>
-      <article class="card"><span class="ic-c"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span><h4>Chuyển tiếp đúng lúc</h4><p>Kết nối với giám sát viên và hỗ trợ chuyên môn khi cần.</p></article>
+      <article class="card"><span class="ic-c"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span><h4>Chuyển tiếp đúng lúc</h4><p>Kết nối với giảng viên giám sát và hỗ trợ chuyên môn khi cần.</p></article>
     </div>
   </section>
 
@@ -139,7 +141,7 @@
     <div class="flow">
       <article class="card"><span class="who">Người lắng nghe</span><h4>Nhận thấy dấu hiệu đáng lo</h4><p>Không xử lý một mình mà bấm báo ngay trong cuộc gọi.</p></article>
       <span class="arr" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
-      <article class="card"><span class="who">Giám sát viên ca trực</span><h4>Đánh giá và quyết định bước tiếp theo</h4><p>Ca trực chỉ mở khi có giám sát viên sẵn sàng.</p></article>
+      <article class="card"><span class="who">Giảng viên giám sát ca trực</span><h4>Đánh giá và quyết định bước tiếp theo</h4><p>Ca trực chỉ mở khi có giảng viên giám sát sẵn sàng.</p></article>
       <span class="arr" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
       <article class="card warn"><span class="who">Hỗ trợ chuyên môn</span><h4>Điều phối hỗ trợ hoặc chuyển tiếp</h4><p>Nếu có nguy hiểm tức thời, hỗ trợ khẩn cấp luôn được ưu tiên.</p></article>
     </div>
@@ -175,6 +177,7 @@
       <p id="bkSub"></p>
     </div>
     <div class="wz-s1">
+      <div class="quick talk-now" id="talkNow" hidden></div>
       <div class="quick" id="quick"></div>
       <div class="filters card" id="filters">
         <div class="fg"><p class="lb">Giọng người lắng nghe</p><div id="fScope" role="radiogroup"></div></div>
@@ -217,6 +220,11 @@
   <div class="wrap lp" id="supRoot"></div>
 </section>
 
+<!-- ============ QUEUE (trong ca trực nhưng mọi người lắng nghe đều bận) ============ -->
+<section class="view" data-view="queue" hidden>
+  <div class="wrap queue" id="queueRoot"></div>
+</section>
+
 <!-- ============ AFTER CALL ============ -->
 <section class="view" data-view="done" hidden>
   <div class="wrap done" id="doneRoot"></div>
@@ -230,8 +238,14 @@
   <a href="#/phong-cho" data-tab="wait"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="2.5"/><path d="M8 3.5v4M16 3.5v4M4 10h16"/></svg><span>Lịch hẹn</span></a>
 </nav>
 
+<!-- Hai nút cố định cho sinh viên trên mọi màn hình -->
+<div class="fab" id="fab">
+  <button type="button" class="fab-help" id="fabHelp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c-4 0-7-3-7-7V9.5a1.5 1.5 0 0 1 3 0V12M8 12V5.5a1.5 1.5 0 0 1 3 0V11M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V6.5a1.5 1.5 0 0 1 3 0V14c0 4-2 7-5 7z"/></svg><span>Mình cần giúp ngay</span></button>
+  <button type="button" class="fab-exit" id="fabExit" aria-keyshortcuts="Shift Shift Shift" title="Thoát nhanh: xoá dữ liệu trên trình duyệt và chuyển sang trang khác (phím tắt: bấm Shift 3 lần)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H15M10 8l-4 4 4 4M6 12h10"/></svg><span>Thoát nhanh</span><kbd>Shift ×3</kbd></button>
+</div>
+
 <footer class="foot" id="foot">
-  <span><b>ULISTEN</b> · Đội thi Homies · Trường Đại học Ngoại ngữ – ĐHQGHN</span>
+  <span><b>ULISTEN</b> · Trường Đại học Ngoại ngữ – ĐHQGHN</span>
 </footer>
 
 <div class="modal" id="modal" hidden><div class="modal-bg" data-close></div><div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle"></div></div>

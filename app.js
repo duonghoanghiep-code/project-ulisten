@@ -46,11 +46,19 @@
   themeBtn.addEventListener('click', () => { const t = htmlEl.dataset.theme === 'light' ? 'dark' : 'light'; window.ulistenTheme(t); store.set('theme', t); });
   new MutationObserver(syncThemeBtn).observe(htmlEl, { attributes: true, attributeFilter: ['data-theme'] }); syncThemeBtn();
 
+  /* ---------- giờ Việt Nam ----------
+     Ca trực tính theo giờ Việt Nam (UTC+7, không đổi giờ mùa hè), kể cả khi máy của sinh viên ở nước ngoài. */
+  const VN_OFF = 7 * 36e5;
+  const vnd = ms => new Date(ms + VN_OFF); // đọc bằng getUTC*() ra giờ Việt Nam
+  const vnMidnight = (day = 0) => { const n = vnd(Date.now()); return Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + day) - VN_OFF; };
+
   /* ---------- status (open tonight?) ---------- */
   function updateStatus() {
-    const h = new Date().getHours(), open = h >= HOURS.open && h < HOURS.close, chip = $('#statusChip');
+    const h = vnd(Date.now()).getUTCHours(), open = h >= HOURS.open && h < HOURS.close, chip = $('#statusChip');
     chip.classList.toggle('closed', !open);
-    chip.lastElementChild.textContent = open ? 'Đang mở · tới 23:00' : (h < HOURS.open ? 'Tối nay mở 20:00 – 23:00' : 'Mở lại 20:00 tối mai');
+    const a = abroad(), o = vnMidnight(h >= HOURS.close ? 1 : 0) + HOURS.open * 36e5; // ở nước ngoài: kèm giờ mở theo giờ địa phương
+    chip.lastElementChild.textContent = (open ? 'Đang mở · tới 23:00' : (h < HOURS.open ? 'Tối nay mở 20:00 – 23:00' : 'Mở lại 20:00 tối mai')) + (a && !open ? ` · ${loc(o, true, a)} nơi bạn ở` : '');
+    chip.title = open ? 'Đang trong giờ trực · hỏi trợ lý' : 'Ngoài giờ trực · hỏi trợ lý về giờ mở cửa và đặt lịch';
   }
   updateStatus(); setInterval(updateStatus, 60000);
   addEventListener('scroll', () => $('#top').classList.toggle('solid', scrollY > 30), { passive: true });
@@ -59,12 +67,13 @@
   const listenersIn = k => L.filter(l => l.prov === k);
   const activeProvs = [...new Set(L.map(l => l.prov))];
   // today's slots that have already passed become 'p' so they can't be booked
-  const slotPassed = i => { const [h, m] = SLOTS[i].split(':').map(Number), d = new Date(); return d.getHours() * 60 + d.getMinutes() >= h * 60 + m; };
+  const slotPassed = i => { const [h, m] = SLOTS[i].split(':').map(Number), d = vnd(Date.now()); return d.getUTCHours() * 60 + d.getUTCMinutes() >= h * 60 + m; };
   // day = số ngày tính từ hôm nay (0 = tối nay). Bản demo chỉ có tối nay và tối mai.
   const DAYS = LIVE ? 7 : 2, WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
-  const slotAt = (day, i) => { const [h, m] = SLOTS[i].split(':').map(Number), d = new Date(); d.setDate(d.getDate() + day); d.setHours(h, m, 0, 0); return d; };
-  const dayOf = ms => { const a = new Date(ms), b = new Date(); a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0); return Math.round((a - b) / 864e5); };
-  const dayName = day => day === 0 ? 'tối nay' : day === 1 ? 'tối mai' : (d => `tối ${WD[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`)(slotAt(day, 0));
+  const slotAt = (day, i) => { const [h, m] = SLOTS[i].split(':').map(Number); return new Date(vnMidnight(day) + (h * 60 + m) * 60000); };
+  const dayOf = ms => { const a = vnd(ms); return Math.round((Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), a.getUTCDate()) - VN_OFF - vnMidnight(0)) / 864e5); };
+  const dayName = day => day === 0 ? 'tối nay' : day === 1 ? 'tối mai' : (d => `tối ${WD[d.getUTCDay()]} ${d.getUTCDate()}/${d.getUTCMonth() + 1}`)(vnd(+slotAt(day, 0)));
+  const hm = ms => { const d = vnd(ms); return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); }; // giờ Việt Nam
   const cap = s => s[0].toUpperCase() + s.slice(1);
   let live = null; // { open, taken }: Set các khoá "listenerId|thời điểm ms" của giờ đã mở và giờ đã có người đặt
   const slotsOf = (l, day) => {
@@ -174,7 +183,7 @@
       <p class="merged">${p.old.length > 1 ? 'Gồm ' + p.old.join(', ') + ' cũ' : 'Không thay đổi sau sáp nhập'}</p>
       ${v ? `<div class="voice"><div class="vlabel">Nghe giọng ${esc(p.n)}</div><div class="q">“${esc(COMMON_LINE)}”</div>${vlist(k).map((vv, j) => `<div class="player" style="margin-top:${j ? 12 : 0}px"><button class="play" data-voice="${k}.${j}" aria-label="Nghe giọng ${esc(vname(k + '.' + j))}">${ICON.play}</button>${vv.label ? `<span class="vtag">${esc(vv.label)}</span>` : ''}${waveHTML(k + '.' + j, vlist(k).length > 1 ? 30 : 40)}<span class="tm">0:00</span></div>`).join('')}</div>`
            : `<div class="empty-note">Chưa có lời chào thu sẵn bằng giọng ${esc(p.n)}.${VOICES[near] ? ` Nghe thử giọng gần nhất: <b>${esc(PROV[near].n)}</b>.` : ''} <button class="chip" data-modal="record" style="margin-top:10px">Góp tiếng quê ${esc(p.n)}</button></div>`}
-      ${ls.length ? `<p class="sub">Người lắng nghe</p><div class="lst">${ls.map(l => { const f = earliestAny([l]); return `<button class="li" data-book="${k}" data-l="${l.id}"><span class="av ${avCls(l.id)}">${l.name.split(' ').pop()[0]}</span><div class="grow"><div class="nm">${esc(l.name)}</div><div class="mt">Năm ${l.year} · ${esc(l.town)}${l.votes ? ` · ★ ${l.score}` : ''}</div></div><span class="chip">${f ? (f.day ? dayName(f.day) + ' ' : 'rảnh từ ') + SLOTS[f.i] : 'kín lịch'}</span></button>`; }).join('')}</div>
+      ${ls.length ? `<p class="sub">Người lắng nghe</p><div class="lst">${ls.map(l => { const f = earliestAny([l]); return `<button class="li" data-book="${k}" data-l="${l.id}"><div class="grow"><div class="nm">${esc(l.name)}</div><div class="mt">Quê ${esc(PROV[l.prov].n)}${l.hobbies?.length ? ' · ' + esc(l.hobbies.join(', ')) : ''}</div></div><span class="chip">${f ? (f.day ? dayName(f.day) + ' ' : 'rảnh từ ') + SLOTS[f.i] : 'kín lịch'}</span></button>`; }).join('')}</div>
         <div class="acts"><a class="btn btn-a" href="#/hen/${k}">Chọn người lắng nghe</a>${e ? `<button class="btn btn-g" data-quick="${k}">${ICON.bolt.replace('class="bolt"', 'width="17" height="17" fill="none" style="stroke:var(--amb-l)" stroke-width="1.7"')}Ghép nhanh</button>` : ''}</div>`
         : near ? `<p class="sub">Người lắng nghe</p><div class="empty-note">Chưa có người lắng nghe từ ${esc(p.n)}. Bạn vẫn có thể trò chuyện với <b>${esc(PROV[near].n)}</b> (giọng gần nhất) hoặc chọn <b>giọng bất kỳ</b>.</div>
         <div class="acts"><a class="btn btn-a" href="#/hen/${near}?scope=region">Giọng gần nhất</a><a class="btn btn-g" href="#/hen/${k}?scope=any">Giọng bất kỳ</a></div>`
@@ -267,22 +276,23 @@
   function openJoin() {
     modal(`<p class="eyebrow">Người lắng nghe</p><h3 id="modalTitle">Năm nhất của bạn từng khó khăn?</h3><p>Hãy là giọng nói mà bạn từng cần đến. Người lắng nghe là sinh viên năm 2–4, được giới thiệu qua hội đồng hương hoặc câu lạc bộ, phỏng vấn và hoàn thành khoá đào tạo của ULISTEN trước khi nhận ca.</p>
       <ul style="color:var(--ink-2);font-size:14.5px;line-height:1.9;padding-left:18px;margin:8px 0 0"><li>Tối đa 2 ca mỗi tuần, có giám sát và họp nhóm hằng tuần</li><li>Chứng nhận đào tạo và giờ tình nguyện</li><li>Không bao giờ phải xử lý một mình</li></ul>
-      <div class="m-acts"><button class="btn btn-a" data-close onclick="setTimeout(()=>document.dispatchEvent(new CustomEvent('ul:toast',{detail:'Tụi mình sẽ mở đơn đăng ký sớm – cảm ơn bạn!'})),60)">Mình muốn tham gia</button></div>`);
+      <div class="m-acts"><button class="btn btn-a" id="joinGo">Mình muốn tham gia</button></div>`, c => $('#joinGo', c).addEventListener('click', () => sb ? openAuth('up') : toast('Tụi mình sẽ mở đơn đăng ký sớm – cảm ơn bạn!')));
   }
   document.addEventListener('ul:toast', e => toast(e.detail));
 
   /* ---------- tài khoản (Supabase). Chưa cấu hình trong data.js thì ẩn, web chạy như bản demo ---------- */
   const sb = LIVE ? supabase.createClient(SUPABASE.url, SUPABASE.anonKey) : null;
-  const ROLE = { student: 'Sinh viên', listener: 'Người lắng nghe', supervisor: 'Giám sát viên', admin: 'Quản trị viên' };
+  const ROLE = { student: 'Sinh viên', listener: 'Người lắng nghe', supervisor: 'Giảng viên giám sát', admin: 'Quản trị viên' };
   let me = null; // { user, profile: { role, nickname, status }, request: yêu cầu làm listener/supervisor gần nhất }
   const active = () => !me || me.profile?.status === 'active';
-  function renderAcct() { const b = $('#acct'); b.hidden = !sb; b.textContent = me ? (me.profile?.nickname || 'Tài khoản') : 'Đăng nhập'; }
+  const staff = () => me && !me.anon; // tài khoản nội bộ (người lắng nghe, giảng viên, admin) đã đăng nhập
+  function renderAcct() { const b = $('#acct'); b.hidden = !sb; b.textContent = staff() ? (me.profile?.nickname || 'Tài khoản') : 'Đăng nhập'; }
 
   // Tải người lắng nghe, khung giờ 7 ngày tới, giờ đã kín và điểm đánh giá, rồi vẽ lại bản đồ
   async function loadLive() {
-    const from = new Date(); from.setHours(0, 0, 0, 0); const to = new Date(+from + DAYS * 864e5), range = q => q.gte('starts_at', from.toISOString()).lt('starts_at', to.toISOString());
+    const from = new Date(vnMidnight(0)), to = new Date(+from + DAYS * 864e5), range = q => q.gte('starts_at', from.toISOString()).lt('starts_at', to.toISOString());
     const [ls, av, busy, sc] = await Promise.all([
-      sb.from('listeners').select('id, display_name, gender, year, province, town, topics, intro').eq('active', true),
+      sb.from('listeners').select('*').eq('active', true),
       range(sb.from('availability').select('listener_id, starts_at')),
       range(sb.from('busy_slots').select('listener_id, starts_at')),
       sb.from('listener_scores').select('listener_id, score, votes')]);
@@ -292,7 +302,7 @@
     (sc.data || []).forEach(s => scores[s.listener_id] = s);
     live = { open: new Set((av.data || []).map(key)), taken: new Set((busy.data || []).map(key)) };
     L.splice(0, L.length, ...(ls.data || []).filter(l => PROV[l.province]).map(l => ({
-      id: l.id, name: l.display_name, g: l.gender, year: l.year, prov: l.province, town: l.town || '', topics: l.topics || [], intro: l.intro || '',
+      id: l.id, name: l.display_name, g: l.gender, year: l.year, prov: l.province, town: l.town || '', topics: l.topics || [], hobbies: l.hobbies || [], intro: l.intro || '',
       score: scores[l.id]?.score, votes: scores[l.id]?.votes || 0 })));
     activeProvs.splice(0, activeProvs.length, ...new Set(L.map(l => l.prov)));
     map.active = new Set(activeProvs); map.drawMarkers(); renderVoices();
@@ -308,9 +318,9 @@
         .eq('student_id', me.user.id).in('status', ['booked', 'in_call']).gte('starts_at', new Date(Date.now() - 20 * 60000).toISOString())
         .order('starts_at').limit(1).maybeSingle();
       if (error) return; // giữ bản trên máy nếu mất mạng
-      if (!data) store.del('booking'); else {
-        const at = new Date(data.starts_at), hm = String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0');
-        store.set('booking', { id: data.id, code: data.call_code, lid: data.listener_id, prov: L.find(x => x.id === data.listener_id)?.prov, slot: SLOTS.indexOf(hm), at: +at, nick: data.nickname, minutes: data.minutes });
+      if (!data) { const b = store.get('booking'); if (!(b?.made && Date.now() - b.made < 20000)) store.del('booking'); } else {
+        const at = new Date(data.starts_at);
+        store.set('booking', { id: data.id, code: data.call_code, lid: data.listener_id, prov: L.find(x => x.id === data.listener_id)?.prov, slot: SLOTS.indexOf(hm(+at)), at: +at, nick: data.nickname, minutes: data.minutes });
       }
     }
     // chỉ phòng chờ hiển thị lịch hẹn; vẽ lại trang khác sẽ đóng hộp thoại đang mở (ví dụ báo cáo sau cuộc gọi)
@@ -324,7 +334,7 @@
         sb.from('role_requests').select('requested_role, status, reason, created_at').eq('user_id', session.user.id).order('created_at', { ascending: false }).limit(1).maybeSingle()]);
       // tài khoản đã bị admin xoá nhưng trình duyệt còn phiên đăng nhập cũ
       if (!p.error && !p.data) { toast('Tài khoản này không còn tồn tại. Đã đăng xuất.'); await sb.auth.signOut(); return; }
-      me = { user: session.user, profile: p.data, request: q.data };
+      me = { user: session.user, profile: p.data, request: q.data, anon: !!session.user.is_anonymous };
     } else me = null;
     renderAcct(); seenBk = null; renderCta();
     if (me && !active() && was !== me.profile?.status) toast(me.profile?.status === 'pending' ? `Yêu cầu làm ${ROLE[me.request?.requested_role]?.toLowerCase() || 'người lắng nghe'} đang chờ admin duyệt.` : 'Yêu cầu của bạn không được duyệt. Bấm vào tên tài khoản để xem lý do.');
@@ -339,24 +349,26 @@
   // PASSWORD_RECOVERY: mở hộp đặt mật khẩu mới sau lần vẽ trang đầu (lần vẽ đó đóng mọi hộp thoại đang mở)
   if (sb) sb.auth.onAuthStateChange((ev, s) => setTimeout(() => { loadMe(s); if (ev === 'PASSWORD_RECOVERY') liveReady.then(() => setTimeout(openNewPassword, 300)); }, 0));
   renderAcct();
-  $('#acct').addEventListener('click', () => me ? openAccount() : openAuth('in'));
+  $('#acct').addEventListener('click', () => staff() ? openAccount() : openAuth('in'));
   $('#ctaTop').addEventListener('click', e => { if (me && !active()) { e.preventDefault(); openAccount(); } }); // "Chờ duyệt" → xem trạng thái
   function openAuth(mode) {
     const up = mode === 'up', provOpts = [...D.provs].sort((a, b) => a.n.localeCompare(b.n, 'vi')).map(p => `<option value="${p.k}">${esc(p.n)}</option>`).join('');
-    modal(`<p class="eyebrow">Tài khoản ULISTEN</p><h3 id="modalTitle">${up ? 'Tạo tài khoản' : 'Đăng nhập'}</h3>
+    modal(`<p class="eyebrow">${up ? 'Gửi đơn tham gia' : 'Dành cho nội bộ'}</p><h3 id="modalTitle">${up ? 'Đăng ký làm người lắng nghe hoặc giảng viên giám sát' : 'Đăng nhập'}</h3>
+      ${up ? '' : '<p>Chỉ dành cho người lắng nghe, giảng viên giám sát và quản trị viên, bằng tài khoản đã được cấp. Sinh viên không cần tài khoản: chỉ cần đặt lịch và nhập biệt danh.</p>'}
       <form id="authF" novalidate>
-        ${up ? `<div class="field"><p class="lb" id="aTypeL">Loại tài khoản</p><div class="chips" id="aType" role="radiogroup" aria-labelledby="aTypeL">
-            <button type="button" class="chip on" role="radio" aria-checked="true" data-v="student">Sinh viên</button><button type="button" class="chip" role="radio" aria-checked="false" data-v="listener">Người lắng nghe</button><button type="button" class="chip" role="radio" aria-checked="false" data-v="supervisor">Giám sát viên</button></div>
-            <small id="aTypeHint">Xác nhận email là dùng được ngay.</small></div>
-          <div class="field"><label for="aNick">Tên gọi</label><input id="aNick" maxlength="20" required autocomplete="nickname" placeholder="Ví dụ: Lan"><small id="aNickHint">Người lắng nghe sẽ gọi bạn bằng tên này. Không cần tên thật.</small></div>
-          <div id="aListener" hidden>
-            <div class="field"><label for="lName">Tên hiển thị với sinh viên</label><input id="lName" maxlength="40" placeholder="Ví dụ: Chị Thu"></div>
+        ${up ? `<div class="field"><p class="lb" id="aTypeL">Bạn muốn tham gia với vai trò</p><div class="chips" id="aType" role="radiogroup" aria-labelledby="aTypeL">
+            <button type="button" class="chip on" role="radio" aria-checked="true" data-v="listener">Người lắng nghe</button><button type="button" class="chip" role="radio" aria-checked="false" data-v="supervisor">Giảng viên giám sát</button></div>
+            <small id="aTypeHint">Sau khi xác nhận email, đơn của bạn được gửi tới admin. Tài khoản dùng được khi admin duyệt.</small></div>
+          <div class="field"><label for="aNick">Tên gọi</label><input id="aNick" maxlength="20" required autocomplete="nickname" placeholder="Ví dụ: Lan"><small id="aNickHint">Tên hiện ở góc trên của trang khi bạn đăng nhập.</small></div>
+          <div id="aListener">
+            <div class="field"><label for="lName">Biệt danh hiển thị với sinh viên</label><input id="lName" maxlength="40" placeholder="Ví dụ: Hà My"><small>Không dùng họ tên thật hay số điện thoại.</small></div>
             <div class="field"><div class="two"><div><label for="lGender">Giới tính</label><select id="lGender"><option value="">Chọn…</option><option value="f">Nữ</option><option value="m">Nam</option></select></div>
               <div><label for="lYear">Sinh viên năm</label><select id="lYear"><option value="">Chọn…</option>${[1, 2, 3, 4, 5, 6].map(n => `<option>${n}</option>`).join('')}</select></div></div></div>
             <div class="field"><div class="two"><div><label for="lProv">Quê (tỉnh, thành)</label><select id="lProv"><option value="">Chọn…</option>${provOpts}</select></div>
               <div><label for="lTown">Huyện, thị xã (không bắt buộc)</label><input id="lTown" maxlength="60"></div></div></div>
             <div class="field"><p class="lb">Chủ đề bạn sẵn lòng nghe</p><div class="chips" id="lTopics" role="group" aria-label="Chủ đề">${TOPICS.map(t => `<button type="button" class="chip" role="checkbox" aria-checked="false" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>
-            <div class="field"><label for="lIntro">Giới thiệu ngắn với sinh viên</label><textarea id="lIntro" maxlength="200" placeholder="Ví dụ: Năm nhất mình cũng từng khóc vì nhớ nhà."></textarea></div>
+            <div class="field"><label for="lHob">Vài sở thích (cách nhau bằng dấu phẩy)</label><input id="lHob" maxlength="150" placeholder="Ví dụ: Nghe nhạc ballad, đi dạo chiều, đọc truyện"></div>
+            <div class="field"><label for="lIntro">Một câu tự giới thiệu với sinh viên</label><textarea id="lIntro" maxlength="200" placeholder="Ví dụ: Năm nhất mình cũng từng khóc vì nhớ nhà."></textarea></div>
           </div>
           <div id="aSupervisor" hidden>
             <div class="field"><label for="sName">Họ và tên</label><input id="sName" maxlength="60" autocomplete="name"></div>
@@ -366,17 +378,15 @@
         <div class="field"><label for="aMail">Email</label><input id="aMail" type="email" required autocomplete="email"></div>
         <div class="field"><label for="aPass">Mật khẩu</label><input id="aPass" type="password" required minlength="8" autocomplete="${up ? 'new-password' : 'current-password'}">${up ? '<small>Ít nhất 8 ký tự.</small>' : '<small><button type="button" class="lnk" id="aForgot">Quên mật khẩu?</button></small>'}</div>
         <p id="aMsg" role="alert" style="font-size:13.5px;min-height:1em"></p>
-        <div class="m-acts"><button type="button" class="btn btn-g" id="aSwitch">${up ? 'Đã có tài khoản' : 'Tạo tài khoản mới'}</button><button class="btn btn-a" id="aGo">${up ? 'Đăng ký' : 'Đăng nhập'}</button></div>
+        <div class="m-acts"><button type="button" class="btn btn-g" id="aSwitch">${up ? 'Đã có tài khoản' : 'Gửi đơn tham gia'}</button><button class="btn btn-a" id="aGo">${up ? 'Gửi đơn' : 'Đăng nhập'}</button></div>
       </form>`, c => {
       $('#aSwitch', c).addEventListener('click', () => openAuth(up ? 'in' : 'up'));
       $('#aForgot', c)?.addEventListener('click', () => openForgot($('#aMail', c).value.trim()));
-      const type = () => up ? picked($('#aType', c))[0] : 'student';
+      const type = () => up ? picked($('#aType', c))[0] : null;
       if (up) {
         chipPick($('#aType', c), false); chipPick($('#lTopics', c), true);
         $('#aType', c).addEventListener('click', () => {
           const t = type(); $('#aListener', c).hidden = t !== 'listener'; $('#aSupervisor', c).hidden = t !== 'supervisor';
-          $('#aTypeHint', c).textContent = t === 'student' ? 'Xác nhận email là dùng được ngay.' : 'Sau khi xác nhận email, yêu cầu của bạn được gửi tới admin. Tài khoản dùng được khi admin duyệt.';
-          $('#aNickHint', c).textContent = t === 'student' ? 'Người lắng nghe sẽ gọi bạn bằng tên này. Không cần tên thật.' : 'Tên hiện ở góc trên của trang khi bạn đăng nhập.';
         });
       }
       $('#authF', c).addEventListener('submit', async e => {
@@ -385,8 +395,8 @@
         if (up && !nick) { msg.textContent = 'Hãy nhập tên gọi.'; return; }
         let application = null;
         if (t === 'listener') {
-          application = { display_name: v('lName'), gender: v('lGender'), year: v('lYear'), province: v('lProv'), town: v('lTown'), topics: picked($('#lTopics', c)), intro: v('lIntro') };
-          const miss = [!application.display_name && 'tên hiển thị', !application.gender && 'giới tính', !application.year && 'năm học', !application.province && 'quê', !application.intro && 'giới thiệu'].filter(Boolean);
+          application = { display_name: v('lName'), gender: v('lGender'), year: v('lYear'), province: v('lProv'), town: v('lTown'), topics: picked($('#lTopics', c)), hobbies: v('lHob').split(',').map(x => x.trim()).filter(Boolean).slice(0, 5), intro: v('lIntro') };
+          const miss = [!application.display_name && 'biệt danh', !application.gender && 'giới tính', !application.year && 'năm học', !application.province && 'quê', !application.intro && 'giới thiệu'].filter(Boolean);
           if (miss.length) { msg.textContent = 'Hãy điền ' + miss.join(', ') + '.'; return; }
         } else if (t === 'supervisor') {
           application = { full_name: v('sName'), org: v('sOrg'), note: v('sNote') };
@@ -471,6 +481,7 @@
       // không chỉ định giờ → mở ngay ngày rảnh sớm nhất của người này
       if (params.s == null) { const f = earliestAny([l]); if (f) { B.day = f.day; B.pick = { id: l.id, i: f.i }; } }
       else if (slotsOf(l, B.day)[+params.s] === 'f') B.pick = { id: l.id, i: +params.s }; } }
+    if (params.step === '2' && B.step === 1) B.step = 2; // "Hẹn giờ khác" từ hàng chờ
     $('#bkStep1').textContent = 'Quê · ' + p.n;
     $('#fTopic').innerHTML = TOPICS.map(t => `<button class="chip" role="checkbox" aria-checked="${B.topics.has(t)}" data-t="${esc(t)}">${esc(t)}</button>`).join('');
     $$('#fGender .chip').forEach(c => c.classList.toggle('on', c.dataset.g === B.g));
@@ -491,7 +502,7 @@
     return L.filter(l => scope === 'prov' ? l.prov === B.prov : scope === 'region' ? PROV[l.prov].r === p.r : true);
   }
   const freeOf = (l, d) => slotsOf(l, d).reduce((a, s, i) => s === 'f' ? a.concat(i) : a, []);
-  const whoHtml = l => `<span class="av ${avCls(l.id)}">${l.name.split(' ').pop()[0]}</span><span class="grow"><span class="nm">${esc(l.name)}</span><span class="intro">“${esc(l.intro)}”</span><span class="tags">${scoreTag(l)}<span class="tag">Năm ${l.year}</span><span class="tag">${esc(PROV[l.prov].n)}</span>${l.topics.map(t => `<span class="tag${B.topics.has(t) ? ' hit' : ''}">${esc(t)}</span>`).join('')}</span></span>`;
+  const whoHtml = l => `<span class="grow"><span class="nm">${esc(l.name)}</span><span class="home">Quê ${esc(PROV[l.prov].n)} · ${R[PROV[l.prov].r].name}</span>${l.hobbies?.length ? `<span class="tags" aria-label="Sở thích">${l.hobbies.map(h => `<span class="tag">${esc(h)}</span>`).join('')}</span>` : ''}${l.intro ? `<span class="intro">“${esc(l.intro)}”</span>` : ''}</span>`;
   function drawBook(focus) {
     const p = PROV[B.prov], day = dayName(B.day);
     let list = pool(B.scope).filter(l => !B.g || l.g === B.g);
@@ -506,6 +517,8 @@
       $('#fScope').innerHTML = opts.map(([v, t]) => `<button class="opt" role="radio" aria-checked="${B.scope === v}" data-scope="${v}"><span class="rd"></span>${esc(t)}<span class="ct">${pool(v).length} người</span></button>`).join('');
       const e = earliestAny(list);
       $('#quick').innerHTML = e ? `${ICON.bolt}<div class="grow"><b>Ghép nhanh: người phù hợp rảnh sớm nhất</b><small>${esc(e.l.name)} · giọng ${esc(PROV[e.l.prov].n)} · ${SLOTS[e.i]} ${dayName(e.day)}</small></div><button class="btn btn-g btn-s" data-pick="${e.l.id}" data-i="${e.i}" data-day="${e.day}">Chọn luôn</button>` : `${ICON.bolt}<div class="grow"><b>Chưa có khung giờ trống phù hợp</b><small>Thử mở rộng phạm vi giọng hoặc bỏ bớt bộ lọc.</small></div>`;
+      $('#talkNow').innerHTML = inShiftNow() && sb ? `<div class="grow"><b>Đang trong ca trực</b><small>Muốn nói chuyện ngay bây giờ? Mình tìm người lắng nghe rảnh trong 30 phút tới.</small></div><button type="button" class="btn btn-a btn-s" id="bkNow">Nói chuyện ngay</button>` : '';
+      $('#talkNow').hidden = !$('#talkNow').innerHTML;
       $('#bkQ').textContent = 'Bạn muốn nghe giọng thế nào?';
       $('#bkSub').textContent = 'Chọn kiểu giọng và người bạn thấy dễ mở lòng – hoặc ghép nhanh với người rảnh sớm nhất.';
     } else if (B.step === 2) {
@@ -521,7 +534,8 @@
       $('#bkQ').textContent = 'Mấy giờ thì tiện cho bạn?';
       $('#bkSub').textContent = 'Mỗi cuộc gọi 15, 20 hoặc 30 phút – bạn chọn khi xác nhận.';
       const cells = sl.map((s, i) => { const sel = B.pick && B.pick.id === l.id && B.pick.i === i;
-        if (s === 'f') return `<button class="cell ${sel ? 's' : 'f'}" data-pick="${l.id}" data-i="${i}" aria-pressed="${sel}" aria-label="${esc(l.name)} lúc ${SLOTS[i]}">${sel ? '✓ ' : ''}${SLOTS[i]}</button>`;
+        const lt = loc(+slotAt(B.day, i), true); // ở nước ngoài: kèm giờ địa phương
+        if (s === 'f') return `<button class="cell ${sel ? 's' : 'f'}" data-pick="${l.id}" data-i="${i}" aria-pressed="${sel}" aria-label="${esc(l.name)} lúc ${SLOTS[i]}${lt ? ', ' + lt + ' giờ nơi bạn ở' : ''}">${sel ? '✓ ' : ''}${SLOTS[i]}${lt ? `<small>${lt} nơi bạn ở</small>` : ''}</button>`;
         const why = s === 'b' ? 'đã kín' : s === 'p' ? 'đã qua' : 'không trực';
         return `<div class="cell ${s === 'b' ? 'b' : 'o'}${s === 'p' ? ' past' : ''}" aria-label="${SLOTS[i]} ${why}">${SLOTS[i]}<small>${why}</small></div>`; }).join('');
       $('#grid').innerHTML = `<div class="who-pick card">${whoHtml(l)}<button class="lnk" data-step="2">Đổi người</button></div><div class="slots">${cells}</div>${sl.includes('f') ? '' : `<p class="none">${esc(l.name)} không còn giờ trống ${day}. Chọn ngày khác ở trên hoặc <button class="lnk" data-step="2">chọn người khác</button>.</p>`}`;
@@ -532,7 +546,7 @@
   function drawBar() {
     const bar = $('#bkBar'); if (!B.pick || B.step !== 3) { bar.hidden = true; return; }
     const l = L.find(x => x.id === B.pick.id);
-    bar.innerHTML = `<span class="av ${avCls(l.id)}" style="width:46px;height:46px;font-size:18px">${l.name.split(' ').pop()[0]}</span><div class="grow"><b>${esc(l.name)} · giọng ${esc(PROV[l.prov].n)} · ${SLOTS[B.pick.i]} ${dayName(B.day)}</b><small>Gọi ngay trên web. Đến giờ, trang sẽ báo để bạn bấm “Vào cuộc gọi” – không cần số điện thoại.</small></div><button class="btn btn-a" id="bkGo">Tiếp tục</button>`;
+    bar.innerHTML = `<div class="grow"><b>${esc(l.name)} · giọng ${esc(PROV[l.prov].n)} · ${SLOTS[B.pick.i]} ${dayName(B.day)}${loc(+slotAt(B.day, B.pick.i)) ? ' (' + loc(+slotAt(B.day, B.pick.i)) + ')' : ''}</b><small>Gọi ngay trên web. Đến giờ, trang sẽ báo để bạn bấm “Vào cuộc gọi” – không cần số điện thoại.</small></div><button class="btn btn-a" id="bkGo">Tiếp tục</button>`;
     bar.hidden = false;
   }
   $('#book').addEventListener('click', e => {
@@ -546,41 +560,53 @@
     const c = t0.closest('[data-pick]'); if (c) { const jump = B.step !== 3; if (c.dataset.day != null) B.day = +c.dataset.day; B.who = c.dataset.pick; B.pick = { id: c.dataset.pick, i: +c.dataset.i }; B.step = 3; drawBook(jump); return; }
     const st = t0.closest('[data-step]'); if (st) { B.step = +st.dataset.step; B.pick = null; drawBook(true); return; }
     if (t0.closest('#bkNext')) { B.step = 2; drawBook(true); return; }
+    // Nói chuyện ngay: có người rảnh trong 30 phút tới thì giữ chỗ luôn, không thì vào hàng chờ
+    if (t0.closest('#bkNow')) { const e = freeSoon(pool(B.scope).filter(l => !B.g || l.g === B.g)) || freeSoon(L); if (e) { B.day = 0; B.who = e.l.id; B.pick = { id: e.l.id, i: e.i }; B.step = 3; drawBook(true); } else nav('#/hang-cho?p=' + B.prov); return; }
     if (t0.closest('#bkBack')) { if (B.step > 1) { B.step--; B.pick = null; drawBook(true); } else nav(`#/ban-do/${PROV[B.prov].r}/${B.prov}`); }
   });
   $('#bkBar').addEventListener('click', async e => {
     const go = e.target.closest('#bkGo'); if (!go) return;
     // kiểm tra lại với máy chủ ngay trước khi xác nhận: giờ đã chọn còn mở và còn trống không
-    if (sb && me) {
+    if (sb) {
       const was = B.pick; go.disabled = true; await refreshBook();
       if (B.pick !== was) { toast('Giờ bạn chọn vừa được người lắng nghe đóng hoặc đã có người đặt. Hãy chọn giờ khác.'); return; }
     }
     confirmBook();
   });
   function confirmBook() {
-    // Luồng người dùng: phải đăng ký/đăng nhập trước khi đặt hẹn
-    if (sb && !me) { toast('Đăng nhập hoặc tạo tài khoản để đặt hẹn.'); openAuth('up'); return; }
-    if (!active()) { openAccount(); return; } // đang chờ duyệt hoặc bị từ chối: hiện lý do thay vì để cơ sở dữ liệu từ chối
-    const l = L.find(x => x.id === B.pick.id), nick = me?.profile?.nickname || store.get('nick') || ''; // đăng nhập thì lấy tên gọi của tài khoản, không lấy tên người dùng trước để lại trên máy
+    // Sinh viên không cần tài khoản: chỉ nhập biệt danh; email không bắt buộc
+    if (staff() && !active()) { openAccount(); return; } // tài khoản nội bộ đang chờ duyệt hoặc bị từ chối
+    const l = L.find(x => x.id === B.pick.id), nick = (staff() ? me.profile?.nickname : null) || store.get('nick') || '';
     let minutes = 20;
     modal(`<p class="eyebrow">Xác nhận hẹn</p><h3 id="modalTitle">${esc(l.name)} · ${SLOTS[B.pick.i]} ${dayName(B.day)}</h3>
-      <div class="field"><label for="nick">Người lắng nghe gọi bạn là gì?</label><input type="text" id="nick" maxlength="20" value="${esc(nick)}" placeholder="Ví dụ: Lan" autocomplete="nickname"><small>Chỉ cần tên gọi, không cần tên thật.</small></div>
+      <div class="field"><label for="nick">Biệt danh ẩn danh của bạn</label><input type="text" id="nick" maxlength="20" value="${esc(nick)}" placeholder="Ví dụ: Mây" autocomplete="off"><small>Người lắng nghe gọi bạn bằng tên này. Không cần tên thật, không cần tài khoản.</small></div>
+      <div class="field"><label for="bkMail">Email (không bắt buộc)</label><input type="email" id="bkMail" maxlength="254" autocomplete="email" placeholder="ban@vidu.com"><small>Chỉ dùng để nhắc lịch và để giảng viên giám sát liên hệ nếu có Cảnh báo đỏ.</small><small id="bkMailMsg" role="alert" style="color:var(--red)"></small></div>
       <div class="field"><p class="lb" id="durL" style="font-size:14px;margin:0 0 8px;color:var(--ink-2)">Thời lượng</p><div class="chips" id="dur" role="radiogroup" aria-labelledby="durL">${[15, 20, 30].map(m => `<button type="button" class="chip${m === minutes ? ' on' : ''}" role="radio" aria-checked="${m === minutes}" data-m="${m}">${m} phút</button>`).join('')}</div></div>
       <label class="check"><input type="checkbox" id="c1"><span>Mình hiểu đây là cuộc trò chuyện <b>lắng nghe</b>, không thay thế tư vấn hay điều trị tâm lý.</span></label>
-      <label class="check"><input type="checkbox" id="c2"><span>Mình biết cuộc gọi được giữ kín và không ghi âm. Nếu có dấu hiệu nguy hiểm tới tính mạng, giám sát viên có thể kích hoạt hỗ trợ khẩn cấp.</span></label>
+      <label class="check"><input type="checkbox" id="c2"><span>Mình biết cuộc gọi được giữ kín và không ghi âm. Nếu có dấu hiệu nguy hiểm tới tính mạng, giảng viên giám sát có thể kích hoạt hỗ trợ khẩn cấp.</span></label>
       <p id="bkMsg" role="alert" style="font-size:13.5px;margin-top:10px"></p>
       <div class="m-acts"><button class="btn btn-g" data-close>Quay lại</button><button class="btn btn-a" id="okBook" disabled>Xác nhận hẹn</button></div>`, c => {
-      const ok = $('#okBook', c), upd = () => ok.disabled = !($('#nick', c).value.trim() && $('#c1', c).checked && $('#c2', c).checked);
+      const mailOk = () => { const v = $('#bkMail', c).value.trim(); return !v || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v); };
+      // lỗi email báo ngay dưới ô email; #bkMsg giữ lỗi khi đặt hẹn (không bị xoá khi kiểm tra lại các ô)
+      const ok = $('#okBook', c), upd = () => { ok.disabled = !($('#nick', c).value.trim() && $('#c1', c).checked && $('#c2', c).checked && mailOk()); $('#bkMailMsg', c).textContent = mailOk() ? '' : 'Email chưa đúng – hoặc để trống.'; };
       // gắn vào ô của hộp này, không gắn vào khung hộp thoại dùng chung (sẽ chạy cả ở các hộp thoại sau)
       $$('input', c).forEach(i => { i.addEventListener('input', upd); i.addEventListener('change', upd); }); upd();
       $('#dur', c).addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; minutes = +b.dataset.m; $$('#dur .chip', c).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); }); });
       ok.addEventListener('click', async () => {
         const nk = $('#nick', c).value.trim(); store.set('nick', nk);
-        const d = slotAt(B.day, B.pick.i), old = store.get('booking');
+        // giữ giờ đã chọn ngay lúc bấm: tạo phiên ẩn danh làm trang tải lại lịch và bỏ chọn giờ (vì giờ đó vừa thành "kín")
+        const pick = { ...B.pick }, d = slotAt(B.day, pick.i), old = store.get('booking');
         let id = null, code;
         if (sb) {
           ok.disabled = true; $('#bkMsg', c).textContent = '';
-          const { data, error } = await sb.from('bookings').insert({ student_id: me.user.id, listener_id: l.id, nickname: nk, starts_at: d.toISOString(), minutes }).select('id, call_code').single();
+          // chưa có phiên: tạo phiên ẩn danh (không email, không mật khẩu) để giữ lịch hẹn trên trình duyệt này
+          let uid = me?.user.id;
+          if (!uid) {
+            const a = await sb.auth.signInAnonymously({ options: { data: { nickname: nk } } });
+            if (a.error) { console.error(a.error); $('#bkMsg', c).textContent = /anonymous/i.test(a.error.message) ? 'Máy chủ chưa bật đặt lịch ẩn danh (Supabase → Authentication → Anonymous sign-ins).' : 'Chưa đặt được hẹn. Kiểm tra mạng rồi thử lại.'; upd(); return; }
+            uid = a.data.user.id;
+          }
+          const { data, error } = await sb.from('bookings').insert({ student_id: uid, listener_id: l.id, nickname: nk, starts_at: d.toISOString(), minutes }).select('id, call_code').single();
           if (error) {
             const taken = error.code === '23505', closed = error.code === '42501'; // 42501: quyền truy cập chặn vì giờ không còn mở
             $('#bkMsg', c).textContent = taken ? 'Giờ này vừa có người đặt. Hãy chọn giờ khác nhé.' : closed ? 'Người lắng nghe vừa đóng giờ này. Hãy chọn giờ khác nhé.' : 'Chưa đặt được hẹn. Kiểm tra mạng rồi thử lại.';
@@ -591,10 +617,15 @@
           }
           id = data.id; code = data.call_code;
           live.taken.add(l.id + '|' + d.getTime());
+          const mail = $('#bkMail', c).value.trim();
+          // Đổi giờ mà không nhập lại email: giữ email đã để lại ở lịch cũ cho lịch mới
+          let keep = mail;
+          if (!keep && old?.id) { const r = await sb.from('booking_contacts').select('email').eq('booking_id', old.id).maybeSingle(); keep = r.data?.email || ''; }
+          if (keep) { const r = await sb.from('booking_contacts').insert({ booking_id: id, email: keep }); if (r.error) { console.error(r.error); toast('Đã đặt hẹn, nhưng chưa lưu được email.'); } }
           // Đổi giờ: lịch mới đã giữ chỗ xong mới huỷ lịch cũ
           if (old?.id) { const r = await sb.from('bookings').update({ status: 'cancelled' }).eq('id', old.id); if (r.error) toast('Chưa huỷ được lịch cũ – hãy huỷ lại trong phòng chờ.'); else live.taken.delete(old.lid + '|' + old.at); }
         } else code = 'UL-' + String(d.getDate()).padStart(2, '0') + String(d.getMonth() + 1).padStart(2, '0') + '-' + Math.floor(1000 + Math.random() * 9000);
-        store.set('booking', { id, lid: l.id, prov: l.prov, slot: B.pick.i, at: d.getTime(), nick: nk, minutes, code });
+        store.set('booking', { id, lid: l.id, prov: l.prov, slot: pick.i, at: d.getTime(), nick: nk, minutes, code, made: Date.now() });
         closeModal(); nav('#/phong-cho');
       });
     });
@@ -610,11 +641,11 @@
     if (!bk) { root.innerHTML = `<div style="grid-column:1/-1;text-align:center"><h1>Bạn chưa có lịch hẹn nào</h1><p class="sub">Chọn quê của bạn để bắt đầu.</p><a class="btn btn-a" href="#/ban-do">Mở bản đồ tiếng quê</a></div>`; return; }
     // người lắng nghe có thể đã tạm nghỉ (không còn trong danh sách) – vẫn hiện lịch hẹn
     const l = L.find(x => x.id === bk.lid) || { id: bk.lid, name: 'Người lắng nghe' }, st = { notif: typeof Notification !== 'undefined' && Notification.permission === 'granted', mic: false };
-    root.innerHTML = `<div class="lamp"><svg viewBox="-200 -200 400 400" aria-hidden="true"><defs><linearGradient id="arc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe2a6"/><stop offset="1" stop-color="#e48a45"/></linearGradient></defs><circle r="190" fill="none" style="stroke:var(--ink-3)" stroke-opacity=".12"/><circle r="160" fill="none" style="stroke:var(--ink-3)" stroke-opacity=".16" stroke-width="5"/><circle id="arcP" r="160" fill="none" stroke="url(#arc)" stroke-width="5" stroke-linecap="round" stroke-dasharray="1005" stroke-dashoffset="1005" transform="rotate(-90)" style="transition:stroke-dashoffset 1s linear"/></svg><div class="face"><div class="t">${SLOTS[bk.slot]}</div><div class="s" id="cd">…</div></div></div>
-      <div><p class="eyebrow">Phòng chờ · ${dayName(dayOf(bk.at))} · ${bk.minutes || 20} phút</p><h1>${esc(l.name)} sẽ trò chuyện với ${esc(bk.nick)} lúc ${SLOTS[bk.slot]}.</h1>
+    root.innerHTML = `<div class="lamp"><svg viewBox="-200 -200 400 400" aria-hidden="true"><defs><linearGradient id="arc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe2a6"/><stop offset="1" stop-color="#e48a45"/></linearGradient></defs><circle r="190" fill="none" style="stroke:var(--ink-3)" stroke-opacity=".12"/><circle r="160" fill="none" style="stroke:var(--ink-3)" stroke-opacity=".16" stroke-width="5"/><circle id="arcP" r="160" fill="none" stroke="url(#arc)" stroke-width="5" stroke-linecap="round" stroke-dasharray="1005" stroke-dashoffset="1005" transform="rotate(-90)" style="transition:stroke-dashoffset 1s linear"/></svg><div class="face"><div class="t">${hm(bk.at)}</div><div class="s" id="cd">…</div></div></div>
+      <div><p class="eyebrow">Phòng chờ · ${dayName(dayOf(bk.at))}${loc(bk.at) ? ' · ' + loc(bk.at) : ''} · ${bk.minutes || 20} phút</p><h1>${esc(l.name)} sẽ trò chuyện với ${esc(bk.nick)} lúc ${hm(bk.at)}.</h1>
         <p class="sub">Đến giờ, nút “Vào cuộc gọi” sẽ sáng lên. Không cần nghĩ trước sẽ nói gì – “em mệt quá” cũng là một câu mở đầu rất ổn.</p>
         <div class="checklist">
-          <div class="ck${st.notif ? ' ok' : ''}" id="ckN"><span class="n">${st.notif ? '✓' : '1'}</span><div class="grow"><b>Bật thông báo</b><small>Để trang nhắc bạn lúc ${SLOTS[bk.slot]}, kể cả khi đang ở tab khác.</small></div>${st.notif ? '' : '<button class="btn btn-g btn-s" id="btnN">Bật</button>'}</div>
+          <div class="ck${st.notif ? ' ok' : ''}" id="ckN"><span class="n">${st.notif ? '✓' : '1'}</span><div class="grow"><b>Bật thông báo</b><small>Để trang nhắc bạn lúc ${hm(bk.at)}, kể cả khi đang ở tab khác.</small></div>${st.notif ? '' : '<button class="btn btn-g btn-s" id="btnN">Bật</button>'}</div>
           <div class="ck" id="ckM"><span class="n">2</span><div class="grow"><b>Kiểm tra micro</b><small id="micMsg">Nói thử một câu, vạch xanh sẽ nhảy theo giọng bạn.</small></div><div class="meter" id="micMeter" hidden>${'<i></i>'.repeat(12)}</div><button class="btn btn-g btn-s" id="btnM">Kiểm tra</button></div>
           <div class="ck"><span class="n">3</span><div class="grow"><b>Tìm một góc yên tĩnh</b><small>Đeo tai nghe nếu có, rót một cốc nước ấm.</small></div></div>
         </div>
@@ -627,7 +658,7 @@
       // mở trước 10 phút, khớp với lúc người lắng nghe được bấm gọi (canStart); đóng khi hết thời lượng
       $('#cd').textContent = label; join.disabled = !(ms < 10 * 60000 && ms > -(bk.minutes || 20) * 60000);
       const frac = Math.max(0, Math.min(1, 1 - ms / (60 * 60000))); $('#arcP').style.strokeDashoffset = 1005 * (1 - frac);
-      if (ms < 5 * 60000 && ms > 4 * 60000 && st.notif && !bk.notified) { bk.notified = true; store.set('booking', bk); try { new Notification('ULISTEN', { body: `${l.name} sẵn sàng lúc ${SLOTS[bk.slot]}. Vào cuộc gọi nhé.`, icon: 'favicon.svg' }); } catch (e) {} }
+      if (ms < 5 * 60000 && ms > 4 * 60000 && st.notif && !bk.notified) { bk.notified = true; store.set('booking', bk); try { new Notification('ULISTEN', { body: `${l.name} sẵn sàng lúc ${hm(bk.at)}. Vào cuộc gọi nhé.`, icon: 'favicon.svg' }); } catch (e) {} }
     };
     tick(); clearInterval(waitTimer); waitTimer = setInterval(tick, 15000);
     $('#btnN') && $('#btnN').addEventListener('click', async () => { if (typeof Notification === 'undefined') { toast('Trình duyệt này chưa hỗ trợ thông báo.'); return; } const r = await Notification.requestPermission(); if (r === 'granted') { $('#ckN').classList.add('ok'); $('#ckN .n').textContent = '✓'; $('#btnN').remove(); toast('Đã bật thông báo.'); } else toast('Bạn có thể bật lại thông báo trong cài đặt trình duyệt.'); });
@@ -637,7 +668,24 @@
       const buf = new Uint8Array(an.fftSize), bars = $$('#micMeter i'); $('#micMeter').hidden = false; $('#btnM').hidden = true; let heard = 0;
       const f = () => { an.getByteTimeDomainData(buf); let s = 0; for (const v of buf) s += (v - 128) ** 2; const lv = Math.min(1, Math.sqrt(s / buf.length) / 30); bars.forEach((b, i) => { const on = i / bars.length < lv; b.classList.toggle('on', on); b.style.height = (30 + (on ? 70 * (1 - i / bars.length * .5) : 0)) + '%'; }); if (lv > .25) heard++; if (heard > 12 && !$('#ckM').classList.contains('ok')) { $('#ckM').classList.add('ok'); $('#ckM .n').textContent = '✓'; $('#micMsg').textContent = 'Micro hoạt động tốt.'; } micRaf = requestAnimationFrame(f); }; f();
     });
-    const enter = () => { stopMic(); nav('#/goi'); };
+    // Trước khi gọi: cuộc gọi chưa bắt đầu chỉ mở khi có giảng viên giám sát trực, rồi bắt buộc đọc giới hạn bảo mật
+    const enter = async () => {
+      if (sb && bk.id) {
+        const [st, sh] = await Promise.all([sb.from('bookings').select('status').eq('id', bk.id).maybeSingle(), sb.rpc('shift_state')]);
+        if (st.data?.status === 'booked' && !sh.error && sh.data !== 'on') {
+          modal(`<p class="eyebrow">Chưa mở cuộc gọi</p><h3 id="modalTitle">Ca trực đang chờ giảng viên giám sát.</h3><p>Mỗi cuộc gọi đều cần một giảng viên giám sát trong ca để bạn được hỗ trợ kịp nếu cần. Lúc này chưa có ai vào ca, nên cuộc gọi chưa mở được. Bạn thử lại sau ít phút nhé.</p>
+            <p class="sos-num">Nếu bạn đang gặp nguy hiểm, đừng chờ · <b>${esc(sosLine())}</b></p><div class="m-acts"><button class="btn btn-a" data-close>Mình sẽ thử lại</button></div>`);
+          return;
+        }
+      }
+      modal(`<p class="eyebrow">Trước khi vào cuộc gọi</p><h3 id="modalTitle">Giới hạn bảo mật</h3>
+        <ul class="privacy"><li><b>Cuộc gọi không ghi âm</b> và không bật camera.</li><li><b>Mọi điều bạn chia sẻ được giữ kín.</b> Người lắng nghe không hỏi họ tên thật hay số điện thoại của bạn.</li><li>Chỉ khi <b>tính mạng gặp nguy hiểm</b>, giảng viên giám sát mới can thiệp hoặc liên hệ để bảo đảm an toàn cho bạn.</li></ul>
+        <label class="check"><input type="checkbox" id="pvOk"><span>Mình đã đọc và hiểu những điều trên.</span></label>
+        <div class="m-acts"><button class="btn btn-g" data-close>Quay lại</button><button class="btn btn-a" id="pvGo" disabled>Vào cuộc gọi</button></div>`, c => {
+        $('#pvOk', c).addEventListener('change', e => $('#pvGo', c).disabled = !e.target.checked);
+        $('#pvGo', c).addEventListener('click', () => { closeModal(); stopMic(); nav('#/goi'); });
+      });
+    };
     $('#btnJoin').addEventListener('click', enter); $('#btnDemo')?.addEventListener('click', enter);
     $('#btnCancel').addEventListener('click', () => modal(`<h3 id="modalTitle">Huỷ hẹn với ${esc(l.name)}?</h3><p>Huỷ cũng không sao đâu. Khi nào cần, ULISTEN vẫn ở đây mỗi tối.</p><div class="m-acts"><button class="btn btn-g" data-close>Giữ lịch hẹn</button><button class="btn btn-a" id="okCancel">Huỷ hẹn</button></div>`, c => $('#okCancel', c).addEventListener('click', async e => {
       if (sb && bk.id) {
@@ -662,7 +710,7 @@
   }
 
   // Tín hiệu qua kênh Supabase Realtime riêng tư 'call:<id lịch hẹn>' (quyền trong supabase/realtime.sql).
-  // Mỗi cặp người trong cuộc gọi (sinh viên, người lắng nghe, giám sát viên nếu vào) có một kết nối riêng.
+  // Mỗi cặp người trong cuộc gọi (sinh viên, người lắng nghe, giảng viên giám sát nếu vào) có một kết nối riêng.
   // Người vào sau chào 'hello'; trong mỗi cặp, bên có mã nhỏ hơn gửi offer (bên kia nhắc bằng 'hi') để hai bên không gọi chồng nhau.
   async function startRtc(o, ui) {
     // kênh riêng tư cần token đăng nhập; mở thẳng link cuộc gọi có thể chạy trước khi supabase-js tự gắn token
@@ -709,7 +757,7 @@
       .on('broadcast', { event: 'ice' }, ({ payload: p }) => { if (!forMe(p)) return; const x = peer(p); if (x.pc && x.pc.remoteDescription) x.pc.addIceCandidate(p.c).catch(() => {}); else x.queued.push(p.c); })
       .on('broadcast', { event: 'bye' }, ({ payload: p }) => {
         const x = peers.get(p.from); if (!x || id !== C.id) return;
-        if (x.pc) x.pc.close(); if (x.audio) { x.audio.pause(); x.audio.srcObject = null; } peers.delete(p.from); ui.left(x);
+        if (x.pc) x.pc.close(); if (x.audio) { x.audio.pause(); x.audio.srcObject = null; } peers.delete(p.from); ui.left(x, !!p.quick);
       })
       .on('broadcast', { event: 'takeover' }, () => { if (id === C.id && ui.takeover) ui.takeover(); })
       .subscribe(s => {
@@ -728,7 +776,7 @@
       <div class="nm">${esc(o.name)}</div><div class="meta">${esc(o.meta)}</div>
       <div class="clock" id="clk" aria-live="off">00:00</div><div class="speaking" id="spk" aria-live="polite">Đang kết nối…</div>
       <aside class="side-note card">${o.note}</aside>
-      <button class="help-btn" id="help">${ICON.hand}<span><b style="font-weight:400">${esc(o.help.title)}</b><small>${esc(o.help.sub)}</small></span></button>
+      ${o.help ? `<button class="help-btn" id="help">${ICON.hand}<span><b style="font-weight:400">${esc(o.help.title)}</b><small>${esc(o.help.sub)}</small></span></button>` : ''}
       <div class="ctrl"><button class="cb" id="cMute" aria-pressed="false"><span class="o">${ICON.mic}</span><span class="lb2">Tắt tiếng</span></button><button class="cb" id="cVol" aria-expanded="false"><span class="o">${ICON.vol}</span>Âm lượng</button><button class="cb end" id="cEnd"><span class="o">${ICON.end}Kết thúc</span></button><div class="vol" id="volBox" hidden><input type="range" min="0" max="100" value="80" aria-label="Âm lượng"></div></div>`;
     const rings = $$('.ava .r', root), spk = $('#spk');
     const start = async () => {
@@ -743,7 +791,7 @@
       };
       const f = () => {
         const lv = an && !C.muted ? level(an, buf) : 0; let other = 0;
-        if (rtc) C.peers.forEach(x => { if (x.an) { const v = level(x.an, x.buf); if (v > other) { other = v; talker = x.role === 'supervisor' ? 'Giám sát viên' : x.name; } } });
+        if (rtc) C.peers.forEach(x => { if (x.an) { const v = level(x.an, x.buf); if (v > other) { other = v; talker = x.role === 'supervisor' ? 'Giảng viên giám sát' : x.name; } } });
         else if (C.t0) { const t = performance.now() / 1000; if (lv < .12) { quiet++; if (quiet > 90) other = Math.max(0, Math.sin(t * 2.1) * .5 + Math.sin(t * 5.3) * .25 + .2) * .5; } else quiet = 0; }
         rings.forEach((r, i) => r.style.setProperty('--s', 1 + Math.max(lv, other) * (0.06 + i * 0.03)));
         spk.textContent = status || (!C.t0 ? spk.textContent : lv >= .12 ? 'Bạn đang nói…' : other > .1 ? `${talker} đang nói…` : `${o.name} đang nghe bạn`);
@@ -752,18 +800,20 @@
       if (!rtc) { C.wait = setTimeout(beginClock, 1600); f(); return; }
       const net = t => { const n = $('#net'); if (n) n.lastChild.textContent = t; };
       status = `Đang chờ ${o.name} vào cuộc gọi…`; net('Đang kết nối'); f();
-      const finish = msg => { const dur = C.t0 ? Math.floor((Date.now() - C.t0) / 1000) : 0; endCallMedia(); closeModal(); toast(msg); o.onEnd(dur); };
+      const finish = (msg, quick) => { const dur = C.t0 ? Math.floor((Date.now() - C.t0) / 1000) : 0; endCallMedia(); closeModal(); toast(msg); o.onEnd(dur, quick); };
       startRtc(o, {
         status: t => { status = t; net('Đang kết nối'); },
         connected: x => {
           status = ''; net('Kết nối tốt'); beginClock();
-          if (x.role === 'supervisor' && o.role !== 'supervisor' && !x.told) { x.told = true; toast('Giám sát viên ca trực đã tham gia cuộc gọi.'); }
+          if (x.role === 'supervisor' && o.role !== 'supervisor' && !x.told) { x.told = true; toast('Giảng viên giám sát ca trực đã tham gia cuộc gọi.'); }
         },
         remote: (x, s) => { if (!C.ac) C.ac = new (window.AudioContext || window.webkitAudioContext)(); C.ac.resume().catch(() => {}); x.an = C.ac.createAnalyser(); x.an.fftSize = 256; x.buf = new Uint8Array(x.an.fftSize); C.ac.createMediaStreamSource(s).connect(x.an); },
-        // Sinh viên rời → cuộc gọi kết thúc với mọi người. Người khác rời → sinh viên ở lại nếu còn người (ví dụ giám sát viên đã tiếp quản).
-        left: x => {
-          const who = x.role === 'supervisor' ? 'Giám sát viên' : x.name;
-          if (o.role === 'student' ? !C.peers.size : x.role === 'student') finish(`${who} đã kết thúc cuộc gọi.`);
+        // Sinh viên rời → cuộc gọi kết thúc với mọi người. Người khác rời → sinh viên ở lại nếu còn người (ví dụ giảng viên giám sát đã tiếp quản).
+        // quick: sinh viên bấm "Thoát nhanh"
+        left: (x, quick) => {
+          const who = x.role === 'supervisor' ? 'Giảng viên giám sát' : x.name;
+          if (quick && x.role === 'student') finish('Người dùng đã rời nhanh.', true);
+          else if (o.role === 'student' ? !C.peers.size : x.role === 'student') finish(`${who} đã kết thúc cuộc gọi.`);
           else toast(`${who} đã rời cuộc gọi.`);
         },
         takeover: o.onTakeover,
@@ -777,7 +827,7 @@
       const dur = C.t0 ? Math.floor((Date.now() - C.t0) / 1000) : 0;
       if (C.ch && C.bye) await Promise.race([C.bye(), new Promise(r => setTimeout(r, 1500))]).catch(() => {}); // báo bên kia trước khi rời kênh
       endCallMedia(); closeModal(); o.onEnd(dur); })));
-    $('#help').addEventListener('click', o.help.on);
+    if (o.help) $('#help').addEventListener('click', o.help.on);
   }
   function renderCall(bid, as) {
     if (bid) { as === 'sup' ? renderSupCall(bid) : renderListenerCall(bid); return; }
@@ -785,24 +835,27 @@
     const l = L.find(x => x.id === bk.lid); if (!l) { nav('#/phong-cho'); return; }
     drawCall({ name: l.name, initial: l.name.split(' ').pop()[0], meta: `giọng ${PROV[l.prov].n} · năm ${l.year}`, minutes: bk.minutes, bookingId: bk.id, role: 'student', selfName: bk.nick,
       twoMin: 'Còn khoảng 2 phút – bạn có thể hẹn lần sau.',
-      note: `<div class="row">${ICON.shield}<div><b style="font-weight:400">Ca trực có giám sát</b><div style="font-size:13px;color:var(--ink-3)" id="duty">${sb ? 'Đang kiểm tra ca trực…' : 'Giám sát viên đang sẵn sàng'}</div></div></div><hr><p>Bạn có thể dừng bất cứ lúc nào. Không cần giải thích.</p><p>Cuộc gọi chỉ có giọng nói – không bật camera.</p>`,
+      note: `<div class="row">${ICON.shield}<div><b style="font-weight:400">Ca trực có giám sát</b><div style="font-size:13px;color:var(--ink-3)" id="duty">${sb ? 'Đang kiểm tra ca trực…' : 'Giảng viên giám sát đang sẵn sàng'}</div></div></div><hr><p>Bạn có thể dừng bất cứ lúc nào. Không cần giải thích.</p><p>Cuộc gọi chỉ có giọng nói – không bật camera.</p>`,
       endText: `Bạn có thể hẹn lại ${esc(l.name)} bất cứ tối nào.`,
-      onEnd: dur => { store.set('lastCall', { lid: l.id, prov: bk.prov, dur, bid: bk.id }); store.del('booking'); nav('#/xong'); },
-      help: { title: 'Mình cần giúp ngay', sub: 'Nối giám sát viên · số khẩn cấp 115', on: () => modal(`<p class="eyebrow" style="color:var(--red)">Cần giúp ngay</p><h3 id="modalTitle">Bạn không phải ở một mình với chuyện này.</h3>
-      <a class="btn btn-a" href="tel:115" style="width:100%;margin-top:6px;background:var(--end);color:#fff;box-shadow:none">Gọi cấp cứu 115</a>
-      <button class="btn btn-g" id="sup" style="width:100%;margin-top:10px">Nối với giám sát viên ca trực</button>
+      onEnd: dur => { callHelp = null; store.set('lastCall', { lid: l.id, prov: bk.prov, dur, bid: bk.id }); store.del('booking'); nav('#/xong'); },
+      help: null });
+    // Nút "Mình cần giúp ngay" cố định ở góc màn hình mở hộp này trong lúc gọi
+    callHelp = () => modal(`<p class="eyebrow" style="color:var(--red)">Cần giúp ngay</p><h3 id="modalTitle">Bạn không phải ở một mình với chuyện này.</h3>
+      ${abroad() ? '' : '<a class="btn btn-a" href="tel:115" style="width:100%;margin-top:6px;background:var(--end);color:#fff;box-shadow:none">Gọi cấp cứu 115</a>'}
+      <p class="sos-num">Số khẩn cấp · <b>${esc(sosLine())}</b></p>
+      <button class="btn btn-g" id="sup" style="width:100%;margin-top:10px">Nối với giảng viên giám sát ca trực</button>
       <div id="supMsg"></div>
       <p style="font-size:13.5px;margin-top:16px">Nếu bạn hoặc ai đó đang gặp nguy hiểm tới tính mạng, hãy gọi 115 hoặc đến cơ sở y tế gần nhất ngay.</p>
       <div class="m-acts"><button class="btn btn-g" data-close>Quay lại cuộc trò chuyện</button></div>`, c => $('#sup', c).addEventListener('click', async e => {
         const btn = e.currentTarget; btn.disabled = true;
         const ok = `<div class="sup"><span class="live" style="background:var(--ok);box-shadow:0 0 0 4px rgba(var(--ok-rgb),.2)"></span>`;
-        if (!sb || !bk.id) { $('#supMsg', c).innerHTML = ok + 'Đã báo giám sát viên ca trực. Họ đang tham gia cuộc gọi (bản demo).</div>'; return; }
+        if (!sb || !bk.id) { $('#supMsg', c).innerHTML = ok + 'Đã báo giảng viên giám sát ca trực. Họ đang tham gia cuộc gọi (bản demo).</div>'; return; }
         const { error } = await sb.from('safety_alerts').insert({ booking_id: bk.id, raised_by: me.user.id, risk: 'Sinh viên bấm "Mình cần giúp ngay" trong cuộc gọi' });
         if (error) { console.error(error); btn.disabled = false; $('#supMsg', c).innerHTML = '<p style="margin-top:10px;color:var(--red)">Chưa gửi được. Hãy gọi 115 nếu bạn đang gặp nguy hiểm.</p>'; return; }
         const duty = (await sb.rpc('supervisor_on_duty')).data;
-        $('#supMsg', c).innerHTML = duty ? ok + 'Đã báo giám sát viên ca trực. Họ sẽ vào cuộc gọi ngay.</div>' : '<p style="margin-top:10px;color:var(--red)">Đã gửi yêu cầu, nhưng lúc này chưa có giám sát viên trong ca trực. Nếu bạn đang gặp nguy hiểm, hãy gọi 115 ngay.</p>';
-      })) } });
-    if (sb) sb.rpc('supervisor_on_duty').then(({ data }) => { const d = $('#duty'); if (d) d.textContent = data ? 'Giám sát viên đang trong ca trực' : 'Hiện chưa có giám sát viên trong ca'; });
+        $('#supMsg', c).innerHTML = duty ? ok + 'Đã báo giảng viên giám sát ca trực. Họ sẽ vào cuộc gọi ngay.</div>' : '<p style="margin-top:10px;color:var(--red)">Đã gửi yêu cầu, nhưng lúc này chưa có giảng viên giám sát trong ca trực. Nếu bạn đang gặp nguy hiểm, hãy gọi số khẩn cấp ngay.</p>';
+      }));
+    if (sb) sb.rpc('supervisor_on_duty').then(({ data }) => { const d = $('#duty'); if (d) d.textContent = data ? 'Giảng viên giám sát đang trong ca trực' : 'Hiện chưa có giảng viên giám sát trong ca'; });
   }
 
   /* ---------- after call ---------- */
@@ -811,14 +864,17 @@
     const opts = [['Nặng lòng hơn', -2], ['Hơi nặng', -1], ['Như cũ', 0], ['Nhẹ hơn', 1], ['Nhẹ lòng nhiều', 2]];
     const stars = (id, label) => `<div class="rate"><p class="lb" id="${id}L">${label}</p><div class="chips" id="${id}" role="radiogroup" aria-labelledby="${id}L">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="chip" role="radio" aria-checked="false" data-v="${n}" aria-label="${n} trên 5">${'★'.repeat(n)}</button>`).join('')}</div></div>`;
     const canSave = !!(sb && me && lc.bid);
-    $('#doneRoot').innerHTML = `<p class="eyebrow">Cảm ơn bạn đã ở đây tối nay</p><h1>Sau cuộc trò chuyện với ${esc(l.name)}, bạn thấy thế nào?</h1>
-      <div class="scale" role="radiogroup" aria-label="Cảm nhận sau cuộc gọi">${opts.map(([t, v]) => `<button role="radio" aria-checked="false" aria-pressed="false" data-v="${v}"><b>${v > 0 ? '+' + v : v < 0 ? '−' + -v : v}</b>${t}</button>`).join('')}</div>
+    const uc = window.UCARE;
+    $('#doneRoot').innerHTML = `<p class="eyebrow">Bước 4 · Kết nối</p><h1>Sau cuộc trò chuyện với ${esc(l.name)}, bạn thấy thế nào?</h1>
+      <p class="lb" style="margin-top:22px">Cảm xúc của bạn lúc này · ẩn danh</p>
+      <div class="scale" role="radiogroup" aria-label="Cảm xúc của bạn lúc này, ẩn danh">${opts.map(([t, v]) => `<button role="radio" aria-checked="false" aria-pressed="false" data-v="${v}"><b>${v > 0 ? '+' + v : v < 0 ? '−' + -v : v}</b>${t}</button>`).join('')}</div>
       ${stars('rExp', 'Trải nghiệm cuộc gọi')}${stars('rLis', 'Bạn thấy ' + esc(l.name) + ' lắng nghe thế nào?')}
       <div class="field" style="max-width:520px;margin:18px auto 0;text-align:left"><label for="rCmt">Điều bạn muốn nhắn ULISTEN (không bắt buộc)</label><textarea id="rCmt" maxlength="1000"></textarea></div>
       <label class="check"><input type="checkbox" id="ucare"><span>Mình muốn được giới thiệu tới <b>chuyên gia đối tác</b> để trò chuyện sâu hơn với chuyên gia.</span></label>
       <p style="font-size:13px;color:var(--ink-3)">${canSave ? 'Người lắng nghe không xem được câu trả lời của bạn, chỉ thấy điểm trung bình. Câu trả lời dùng để cải thiện dịch vụ.' : 'Câu trả lời ẩn danh, chỉ dùng để cải thiện dịch vụ.'}</p>
       <p id="rMsg" role="status" style="font-size:14px;min-height:1em"></p>
-      <div class="m-acts" style="justify-content:center;max-width:520px;margin:12px auto 0"><button class="btn btn-a" id="rGo">Gửi đánh giá</button><a class="btn btn-g" href="#/hen/${l.prov}?l=${l.id}">Hẹn lần sau</a><a class="btn btn-g" href="#/">Về trang chủ</a></div>`;
+      <div class="m-acts" style="justify-content:center;max-width:520px;margin:12px auto 0"><button class="btn btn-a" id="rGo">Gửi đánh giá</button><a class="btn btn-g" href="${l.prov ? `#/hen/${l.prov}?l=${l.id}` : '#/ban-do'}">Đặt lịch mới</a><a class="btn btn-g" href="#/">Về trang chủ</a></div>
+      ${uc ? `<div class="card ucare"><p class="eyebrow">Hỗ trợ chuyên sâu của Trường</p><h3>${esc(uc.name)}</h3><p>${esc(uc.desc)}</p>${(uc.contacts || []).length ? `<ul>${uc.contacts.map(x => `<li>${esc(x.label)}: ${x.href ? `<a href="${esc(x.href)}">${esc(x.value)}</a>` : esc(x.value)}</li>`).join('')}</ul>` : ''}</div>` : ''}`;
     const root = $('#doneRoot'), pick1 = id => +(picked($('#' + id, root))[0] || 0) || null;
     $$('.scale button', root).forEach(b => b.addEventListener('click', () => $$('.scale button', root).forEach(x => { x.setAttribute('aria-pressed', x === b); x.setAttribute('aria-checked', x === b); })));
     ['rExp', 'rLis'].forEach(id => chipPick($('#' + id, root), false));
@@ -839,7 +895,6 @@
   /* ==========================================================================
      LISTENER PORTAL – lịch trực, mở khung giờ, gọi theo Call ID, cảnh báo an toàn, báo cáo
      ========================================================================== */
-  const hm = ms => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const callEnd = b => +new Date(b.starts_at) + b.minutes * 60000;
   const canStart = b => Date.now() >= +new Date(b.starts_at) - 10 * 60000 && Date.now() < callEnd(b); // mở trước 10 phút
   const chipPick = (box, multi) => box.addEventListener('click', e => {
@@ -854,15 +909,16 @@
     const root = $('#lpRoot');
     if (!sb) { root.innerHTML = `<h1>Trang người lắng nghe</h1><p class="sub">Cần kết nối Supabase (xem supabase/SETUP-SUPABASE.md).</p>`; return; }
     await liveReady;
-    if (!me) { if (force) { root.innerHTML = `<h1>Trang người lắng nghe</h1><p class="sub">Đăng nhập bằng tài khoản người lắng nghe để xem lịch trực.</p><div class="row2"><button class="btn btn-a" id="lpIn">Đăng nhập</button></div>`; $('#lpIn').addEventListener('click', () => openAuth('in')); } return; }
+    if (!staff()) { if (force) { root.innerHTML = `<h1>Trang người lắng nghe</h1><p class="sub">Đăng nhập bằng tài khoản người lắng nghe để xem lịch trực.</p><div class="row2"><button class="btn btn-a" id="lpIn">Đăng nhập</button></div>`; $('#lpIn').addEventListener('click', () => openAuth('in')); } return; }
     if (me.profile?.role !== 'listener') { root.innerHTML = `<h1>Trang người lắng nghe</h1><p class="sub">Tài khoản của bạn là ${esc(ROLE[me.profile?.role] || 'sinh viên')}. Trang này chỉ dành cho người lắng nghe đã được ULISTEN duyệt.</p>`; return; }
-    const uid = me.user.id, from = new Date(); from.setHours(0, 0, 0, 0); const to = new Date(+from + DAYS * 864e5);
-    const [pf, bk, av, rp] = await Promise.all([
-      sb.from('listeners').select('display_name, gender, year, province, town, topics, intro').eq('id', uid).maybeSingle(),
+    const uid = me.user.id, from = new Date(vnMidnight(0)), to = new Date(+from + DAYS * 864e5);
+    const [pf, bk, av, rp, sh] = await Promise.all([
+      sb.from('listeners').select('*').eq('id', uid).maybeSingle(),
       sb.from('bookings').select('id, call_code, nickname, starts_at, minutes, status').eq('listener_id', uid).in('status', ['booked', 'in_call'])
         .gte('starts_at', new Date(Date.now() - 7 * 864e5).toISOString()).order('starts_at'),
       sb.from('availability').select('starts_at').eq('listener_id', uid).gte('starts_at', from.toISOString()).lt('starts_at', to.toISOString()),
-      sb.from('listener_reports').select('booking_id').eq('listener_id', uid)]);
+      sb.from('listener_reports').select('booking_id').eq('listener_id', uid),
+      sb.rpc('shift_state'), loadLive().catch(() => {})]);
     if (route().view !== 'listen') return;
     const err = [pf, bk, av, rp].find(r => r.error);
     if (err) { console.error(err.error); if (force) root.innerHTML = `<h1>Trang người lắng nghe</h1><p class="sub">Chưa tải được lịch trực. Kiểm tra mạng rồi tải lại trang.</p>`; return; }
@@ -875,17 +931,24 @@
     const ids = upcoming.map(b => b.id);
     if (seenBk) { const fresh = upcoming.filter(b => !seenBk.has(b.id)); if (fresh.length) { const b = fresh[0], msg = `Ca gọi mới: ${b.nickname} · ${hm(+new Date(b.starts_at))} ${dayName(dayOf(+new Date(b.starts_at)))}`; toast(msg); try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('ULISTEN', { body: msg, icon: 'favicon.svg' }); } catch (e) {} } }
     seenBk = new Set(ids);
-    const sig = JSON.stringify([bk.data.map(b => b.id + b.status + canStart(b)), [...reported], av.data.length]);
+    // Ca trực tối nay: giảng viên giám sát có đang trực không, ai đang trực cùng mình
+    const duty = sh.error ? 'on' : sh.data, mates = L.filter(l => l.id !== uid).map(l => ({ l, open: SLOTS.map((s, i) => slotsOf(l, 0)[i] !== '-' ? s : null).filter(Boolean) })).filter(x => x.open.length);
+    const curI = SLOTS.findIndex((_, i) => { const t = +slotAt(0, i); return t <= now && now < t + 30 * 60000; });
+    const sig = JSON.stringify([bk.data.map(b => b.id + b.status + canStart(b)), [...reported], av.data.length, duty, mates.map(x => x.l.id + x.open.join()), curI]);
     if (!force && sig === portalSig) return; portalSig = sig;
     const open = new Set(av.data.map(a => +new Date(a.starts_at))), bookedAt = new Set(bk.data.map(b => +new Date(b.starts_at)));
     const callRow = (b, act) => { const at = +new Date(b.starts_at); return `<div class="li"><span class="av ${avCls(b.id)}">${esc(b.nickname[0])}</span><div class="grow"><div class="nm">${esc(b.nickname)}</div><div class="mt">${cap(dayName(dayOf(at)))} · ${hm(at)} · ${b.minutes} phút · Call ID ${esc(b.call_code)}</div></div>${act}</div>`; };
     root.innerHTML = `<p class="eyebrow">Người lắng nghe</p><h1>Xin chào, ${esc(pf.data?.display_name || me.profile.nickname || '')}</h1>
       <p class="sub">Đến giờ, bạn chủ động gọi cho sinh viên bằng Call ID. Nút gọi mở trước giờ hẹn 10 phút.</p>
+      <div class="card shift-card" aria-live="polite"><b>Ca trực tối nay</b>
+        <div class="shift-row"><span class="dot ${duty === 'on' ? 'on' : duty === 'closing' ? 'warn' : 'off'}"></span><div>Giảng viên giám sát: <b>${duty === 'on' ? 'đang trực' : duty === 'closing' ? 'đang đóng ca' : 'chưa có ai trong ca'}</b>${duty === 'on' ? '' : '<small>Chưa mở được cuộc gọi mới. Cuộc gọi đang diễn ra vẫn tiếp tục.</small>'}</div></div>
+        <div class="shift-row"><span class="dot ${mates.length ? 'on' : 'off'}"></span><div>Trực cùng bạn: ${mates.length ? mates.map(x => `<b>${esc(x.l.name)}</b> <span class="mt">(${curI >= 0 && slotsOf(x.l, 0)[curI] !== '-' ? 'đang trong giờ trực' : x.open[0] + '–' + x.open[x.open.length - 1]})</span>`).join(', ') : 'tối nay chưa có ai khác mở giờ'}</div></div>
+      </div>
       <div class="card sup-al" style="border-color:var(--line);margin-top:18px"><div class="row2" style="margin:0;justify-content:space-between"><b>Hồ sơ của bạn</b><button class="btn btn-g btn-s" id="lpEdit">Sửa hồ sơ</button></div>
-        <dl class="kv" style="margin-top:8px"><dt>Tên hiển thị</dt><dd>${esc(pf.data.display_name)}</dd><dt>Quê</dt><dd>${esc([pf.data.town, PROV[pf.data.province]?.n].filter(Boolean).join(', '))}</dd><dt>Chủ đề</dt><dd>${esc((pf.data.topics || []).join(', ') || '—')}</dd><dt>Giới thiệu</dt><dd>${esc(pf.data.intro || '—')}</dd></dl></div>
+        <dl class="kv" style="margin-top:8px"><dt>Tên hiển thị</dt><dd>${esc(pf.data.display_name)}</dd><dt>Quê</dt><dd>${esc([pf.data.town, PROV[pf.data.province]?.n].filter(Boolean).join(', '))}</dd><dt>Chủ đề</dt><dd>${esc((pf.data.topics || []).join(', ') || '—')}</dd><dt>Sở thích</dt><dd>${esc((pf.data.hobbies || []).join(', ') || '—')}</dd><dt>Giới thiệu</dt><dd>${esc(pf.data.intro || '—')}</dd></dl></div>
       ${toReport.length ? `<h2>Cần báo cáo</h2><div class="lst">${toReport.map(b => callRow(b, `<button class="btn btn-a btn-s" data-report="${b.id}">Báo cáo</button>`)).join('')}</div>` : ''}
       <h2>Ca gọi sắp tới</h2>
-      ${upcoming.length ? `<div class="lst">${upcoming.map(b => callRow(b, canStart(b) ? `<a class="btn btn-a btn-s" href="#/truc/goi/${b.id}">Gọi ngay</a>` : `<span class="chip">Mở lúc ${hm(+new Date(b.starts_at) - 10 * 60000)}</span>`)).join('')}</div>` : `<div class="empty-note">Chưa có ca gọi nào. Mở thêm khung giờ bên dưới để sinh viên đặt hẹn.</div>`}
+      ${upcoming.length ? `<div class="lst">${upcoming.map(b => callRow(b, canStart(b) ? (duty === 'on' ? `<a class="btn btn-a btn-s" href="#/truc/goi/${b.id}">Gọi ngay</a>` : '<span class="chip">Chờ giảng viên vào ca</span>') : `<span class="chip">Mở lúc ${hm(+new Date(b.starts_at) - 10 * 60000)}</span>`)).join('')}</div>` : `<div class="empty-note">Chưa có ca gọi nào. Mở thêm khung giờ bên dưới để sinh viên đặt hẹn.</div>`}
       <form class="row2" id="lpCode"><input id="lpCodeIn" placeholder="UL-XXXXXXXX" maxlength="12" autocomplete="off" aria-label="Nhập Call ID"><button class="btn btn-g btn-s">Gọi theo Call ID</button><span id="lpCodeMsg" role="alert" style="font-size:13.5px;color:var(--ink-3)"></span></form>
       <h2>Khung giờ nhận cuộc gọi</h2><p class="sub">Bấm để mở hoặc đóng một khung giờ. Giờ đã có người đặt không đóng được. Đang mở ${[...open].filter(t => t > now && !bookedAt.has(t)).length} khung giờ trống.</p>
       <div class="grid" role="grid" aria-label="Khung giờ nhận cuộc gọi 7 tối tới"><div class="gr head" role="row"><div class="gh" role="columnheader">Ngày</div>${SLOTS.map(s => `<div class="gh" role="columnheader">${s}</div>`).join('')}</div>
@@ -908,7 +971,7 @@
       live && live.open[on ? 'delete' : 'add'](uid + '|' + t);
       renderPortal();
     });
-    if (pendingReport) { const p = pendingReport; pendingReport = null; openReport(bk.data.find(b => b.id === p.id) || p.b, p.dur, p.alerted); }
+    if (pendingReport) { const p = pendingReport; pendingReport = null; openReport(bk.data.find(b => b.id === p.id) || p.b, p.dur, p.alerted, p.quick); }
   }
 
   async function renderListenerCall(bid) {
@@ -917,10 +980,14 @@
     const { data: b, error } = me ? await sb.from('bookings').select('id, call_code, nickname, starts_at, minutes, status, listener_id').eq('id', bid).maybeSingle() : { data: null };
     if (route().bid !== bid) return;
     if (error || !b || b.listener_id !== me?.user.id || !['booked', 'in_call'].includes(b.status)) { toast('Không mở được cuộc gọi này.'); nav('#/truc'); return; }
-    if (b.status === 'booked') { const r = await sb.from('bookings').update({ status: 'in_call' }).eq('id', b.id); if (r.error) console.error(r.error); }
+    // Chỉ mở cuộc gọi mới khi có giảng viên giám sát đang trực (cơ sở dữ liệu cũng chặn)
+    if (b.status === 'booked') {
+      const r = await sb.from('bookings').update({ status: 'in_call' }).eq('id', b.id).select('id');
+      if (r.error || !r.data?.length) { console.error(r.error); toast('Chưa có giảng viên giám sát trong ca trực nên chưa mở được cuộc gọi mới.'); nav('#/truc'); return; }
+    }
     let alerted = false;
     drawCall({ name: b.nickname, initial: b.nickname[0], meta: `Call ID ${b.call_code} · ${b.minutes} phút`, minutes: b.minutes, bookingId: b.id, role: 'listener', selfName: L.find(x => x.id === me.user.id)?.name || me.profile?.nickname || 'Người lắng nghe',
-      onTakeover: () => modal(`<p class="eyebrow">Giám sát viên tiếp quản</p><h3 id="modalTitle">Giám sát viên sẽ trò chuyện tiếp với ${esc(b.nickname)}.</h3><p>Bạn đã làm đúng khi báo cảnh báo. Hãy rời cuộc gọi và điền báo cáo; bạn ấy vẫn ở lại cùng giám sát viên.</p>
+      onTakeover: () => modal(`<p class="eyebrow">Giảng viên giám sát tiếp quản</p><h3 id="modalTitle">Giảng viên giám sát sẽ trò chuyện tiếp với ${esc(b.nickname)}.</h3><p>Bạn đã làm đúng khi báo cảnh báo. Hãy rời cuộc gọi và điền báo cáo; bạn ấy vẫn ở lại cùng giảng viên giám sát.</p>
         <div class="m-acts"><button class="btn btn-a" id="tkLeave">Rời cuộc gọi</button></div>`, c => $('#tkLeave', c).addEventListener('click', async () => {
           const dur = C.t0 ? Math.floor((Date.now() - C.t0) / 1000) : 0;
           if (C.bye) await Promise.race([C.bye(), new Promise(r => setTimeout(r, 1500))]).catch(() => {});
@@ -928,14 +995,14 @@
       twoMin: 'Còn khoảng 2 phút – hãy nhẹ nhàng khép lại cuộc trò chuyện.',
       note: `<div class="row">${ICON.shield}<div><b style="font-weight:400">Bạn không xử lý một mình</b><div style="font-size:13px;color:var(--ink-3)">Thấy dấu hiệu đáng lo, bấm Cảnh báo an toàn</div></div></div><hr><p>Lắng nghe, không phán xét, không vội khuyên.</p><p>Không hẹn liên lạc riêng ngoài nền tảng.</p>`,
       endText: 'Sau khi kết thúc, bạn điền báo cáo ngắn về cuộc gọi.',
-      onEnd: dur => { pendingReport = { id: b.id, b, dur, alerted }; nav('#/truc'); },
-      help: { title: 'Cảnh báo an toàn', sub: 'Báo ngay giám sát viên ca trực', on: () => openAlert(b, () => alerted = true) } });
+      onEnd: (dur, quick) => { pendingReport = { id: b.id, b, dur, alerted, quick }; nav('#/truc'); },
+      help: { title: 'Cảnh báo an toàn', sub: 'Báo ngay giảng viên giám sát ca trực', on: () => openAlert(b, () => alerted = true) } });
   }
 
   function openAlert(b, onSent) {
     const kinds = ['Có ý định tự hại hoặc tự tử', 'Đang gặp nguy hiểm từ người khác', 'Khủng hoảng cảm xúc nặng', 'Khác'];
-    modal(`<p class="eyebrow" style="color:var(--red)">Cảnh báo an toàn</p><h3 id="modalTitle">Báo giám sát viên ca trực</h3>
-      <p>Cuộc gọi vẫn tiếp tục. Giám sát viên nhận Call ID ${esc(b.call_code)}, thời gian cuộc gọi và điều bạn ghi dưới đây.</p>
+    modal(`<p class="eyebrow" style="color:var(--red)">Cảnh báo an toàn</p><h3 id="modalTitle">Báo giảng viên giám sát ca trực</h3>
+      <p>Cuộc gọi vẫn tiếp tục. Giảng viên giám sát nhận Call ID ${esc(b.call_code)}, thời gian cuộc gọi và điều bạn ghi dưới đây.</p>
       <div class="chips" id="rk" role="group" aria-label="Loại nguy cơ" style="margin-top:12px">${kinds.map(k => `<button type="button" class="chip" role="checkbox" aria-checked="false" data-v="${esc(k)}">${esc(k)}</button>`).join('')}</div>
       <div class="field"><label for="rkTxt">Bạn nhận thấy điều gì?</label><textarea id="rkTxt" maxlength="800" placeholder="Ví dụ: bạn ấy nói không muốn sống nữa"></textarea></div>
       <p id="rkMsg" role="alert" style="font-size:13.5px"></p>
@@ -946,11 +1013,11 @@
         if (!risk) { $('#rkMsg', c).textContent = 'Chọn loại nguy cơ hoặc ghi vài chữ.'; return; }
         const btn = e.currentTarget; btn.disabled = true;
         const { error } = await sb.from('safety_alerts').insert({ booking_id: b.id, raised_by: me.user.id, risk: risk.slice(0, 1000) });
-        if (error) { console.error(error); btn.disabled = false; $('#rkMsg', c).textContent = 'Chưa gửi được. Thử lại, hoặc gọi trực tiếp giám sát viên.'; return; }
+        if (error) { console.error(error); btn.disabled = false; $('#rkMsg', c).textContent = 'Chưa gửi được. Thử lại, hoặc gọi trực tiếp giảng viên giám sát.'; return; }
         onSent();
         const duty = (await sb.rpc('supervisor_on_duty')).data;
         $('#rk', c).hidden = true; $('.field', c).hidden = true; btn.remove();
-        $('#rkMsg', c).innerHTML = `<div class="sup"><span class="live" style="background:var(--ok);box-shadow:0 0 0 4px rgba(var(--ok-rgb),.2)"></span>Đã gửi cảnh báo tới giám sát viên.</div>${duty ? '' : '<p style="margin-top:10px;color:var(--red)">Hiện chưa có giám sát viên trong ca trực. Nếu có nguy hiểm tức thời, hãy hướng dẫn bạn ấy gọi 115.</p>'}`;
+        $('#rkMsg', c).innerHTML = `<div class="sup"><span class="live" style="background:var(--ok);box-shadow:0 0 0 4px rgba(var(--ok-rgb),.2)"></span>Đã gửi cảnh báo tới giảng viên giám sát.</div>${duty ? '' : '<p style="margin-top:10px;color:var(--red)">Hiện chưa có giảng viên giám sát trong ca trực. Nếu có nguy hiểm tức thời, hãy hướng dẫn bạn ấy gọi 115.</p>'}`;
       });
     });
   }
@@ -962,13 +1029,14 @@
       <p style="font-size:13.5px">Tên hiển thị, giới tính, năm học và quê đã được admin duyệt; muốn đổi, hãy nhờ admin.</p>
       <div class="field"><label for="peTown">Huyện, thị xã (không bắt buộc)</label><input id="peTown" maxlength="60" value="${esc(p.town || '')}"></div>
       <div class="field"><p class="lb">Chủ đề bạn sẵn lòng nghe</p><div class="chips" id="peTopics" role="group" aria-label="Chủ đề">${TOPICS.map(t => `<button type="button" class="chip${has.has(t) ? ' on' : ''}" role="checkbox" aria-checked="${has.has(t)}" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>
-      <div class="field"><label for="peIntro">Giới thiệu ngắn với sinh viên</label><textarea id="peIntro" maxlength="200">${esc(p.intro || '')}</textarea><small><span id="peCount"></span>/200 ký tự</small></div>
+      <div class="field"><label for="peHob">Vài sở thích (cách nhau bằng dấu phẩy)</label><input id="peHob" maxlength="150" value="${esc((p.hobbies || []).join(', '))}"></div>
+      <div class="field"><label for="peIntro">Một câu tự giới thiệu với sinh viên</label><textarea id="peIntro" maxlength="200">${esc(p.intro || '')}</textarea><small><span id="peCount"></span>/200 ký tự</small></div>
       <p id="peMsg" role="alert" style="font-size:13.5px"></p>
       <div class="m-acts"><button class="btn btn-g" data-close>Huỷ</button><button class="btn btn-a" id="peGo">Lưu hồ sơ</button></div>`, c => {
       chipPick($('#peTopics', c), true);
       const intro = $('#peIntro', c), count = () => $('#peCount', c).textContent = intro.value.length; intro.addEventListener('input', count); count();
       $('#peGo', c).addEventListener('click', async e => {
-        const row = { town: $('#peTown', c).value.trim() || null, topics: picked($('#peTopics', c)), intro: intro.value.trim() };
+        const row = { town: $('#peTown', c).value.trim() || null, topics: picked($('#peTopics', c)), hobbies: $('#peHob', c).value.split(',').map(x => x.trim()).filter(Boolean).slice(0, 5), intro: intro.value.trim() };
         if (!row.intro) { $('#peMsg', c).textContent = 'Hãy viết vài chữ giới thiệu để sinh viên biết bạn.'; return; }
         const btn = e.currentTarget; btn.disabled = true;
         const { data, error } = await sb.from('listeners').update(row).eq('id', uid).select('id');
@@ -978,15 +1046,16 @@
     });
   }
 
-  function openReport(b, dur, alerted) {
+  function openReport(b, dur, alerted, quick) {
     if (!b) return;
     modal(`<p class="eyebrow">Báo cáo sau cuộc gọi · ${esc(b.call_code)}</p><h3 id="modalTitle">Cuộc gọi với ${esc(b.nickname)}</h3>
+      ${quick ? '<div class="empty-note" style="margin-top:8px"><b>Người dùng đã rời nhanh</b> (bấm “Thoát nhanh”). Có thể bạn ấy đang ở nơi không an toàn để nói chuyện. Hãy ghi chú cho giảng viên giám sát nếu thấy cần.</div>' : ''}
       <div class="field"><p class="lb">Cuộc gọi</p><div class="chips" id="rpDone" role="radiogroup"><button type="button" class="chip on" role="radio" aria-checked="true" data-v="1">Đã diễn ra</button><button type="button" class="chip" role="radio" aria-checked="false" data-v="0">Bạn ấy không vào</button></div></div>
       <div class="field" id="rpMinF"><label for="rpMin">Thời lượng (phút)</label><input id="rpMin" type="number" min="0" max="180" value="${dur != null ? Math.max(1, Math.round(dur / 60)) : b.minutes}"></div>
       <label class="check"><input type="checkbox" id="rpAlert"${alerted ? ' checked' : ''}><span>Có cảnh báo an toàn trong cuộc gọi</span></label>
       <div class="field"><p class="lb">Chủ đề chính</p><div class="chips" id="rpTopics" role="group" aria-label="Chủ đề chính">${TOPICS.map(t => `<button type="button" class="chip" role="checkbox" aria-checked="false" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>
       <div class="field"><p class="lb">Mức lo ngại sau cuộc gọi</p><div class="chips" id="rpConcern" role="radiogroup">${['Thấp', 'Trung bình', 'Cao'].map((t, i) => `<button type="button" class="chip${i ? '' : ' on'}" role="radio" aria-checked="${!i}" data-v="${t}">${t}</button>`).join('')}</div></div>
-      <div class="field"><label for="rpNote">Ghi chú cho giám sát viên (không bắt buộc)</label><textarea id="rpNote" maxlength="1000"></textarea></div>
+      <div class="field"><label for="rpNote">Ghi chú cho giảng viên giám sát (không bắt buộc)</label><textarea id="rpNote" maxlength="1000"></textarea></div>
       <p id="rpMsg" role="alert" style="font-size:13.5px"></p>
       <div class="m-acts"><button class="btn btn-g" data-close>Để sau</button><button class="btn btn-a" id="rpGo">Gửi báo cáo</button></div>`, c => {
       ['#rpDone', '#rpConcern'].forEach(s => chipPick($(s, c), false)); chipPick($('#rpTopics', c), true);
@@ -1010,57 +1079,70 @@
   let supTimer = null, supSig = null, seenAlerts = null;
   const shortId = s => String(s || '').slice(0, 8);
   const when = ms => `${hm(ms)} ${dayName(dayOf(ms))}`; // giờ cuộc gọi (luôn buổi tối)
-  const at = ms => { const d = dayOf(ms), x = new Date(ms); return `${hm(ms)} ${d === 0 ? 'hôm nay' : d === -1 ? 'hôm qua' : x.getDate() + '/' + (x.getMonth() + 1)}`; }; // giờ báo, giờ xử lý
+  const at = ms => { const d = dayOf(ms), x = vnd(ms); return `${hm(ms)} ${d === 0 ? 'hôm nay' : d === -1 ? 'hôm qua' : x.getUTCDate() + '/' + (x.getUTCMonth() + 1)}`; }; // giờ báo, giờ xử lý
 
   async function renderSup(force = true) {
     const root = $('#supRoot');
     if (!sb) { root.innerHTML = `<h1>Giám sát ca trực</h1><p class="sub">Cần kết nối Supabase (xem supabase/SETUP-SUPABASE.md).</p>`; return; }
     await liveReady;
-    if (!me) { if (force) { root.innerHTML = `<h1>Giám sát ca trực</h1><p class="sub">Đăng nhập bằng tài khoản giám sát viên.</p><div class="row2"><button class="btn btn-a" id="supIn">Đăng nhập</button></div>`; $('#supIn').addEventListener('click', () => openAuth('in')); } return; }
-    if (!['supervisor', 'admin'].includes(me.profile?.role)) { root.innerHTML = `<h1>Giám sát ca trực</h1><p class="sub">Trang này chỉ dành cho giám sát viên và admin. Tài khoản của bạn là ${esc(ROLE[me.profile?.role] || 'sinh viên')}.</p>`; return; }
+    if (!staff()) { if (force) { root.innerHTML = `<h1>Giám sát ca trực</h1><p class="sub">Đăng nhập bằng tài khoản giảng viên giám sát.</p><div class="row2"><button class="btn btn-a" id="supIn">Đăng nhập</button></div>`; $('#supIn').addEventListener('click', () => openAuth('in')); } return; }
+    if (!['supervisor', 'admin'].includes(me.profile?.role)) { root.innerHTML = `<h1>Giám sát ca trực</h1><p class="sub">Trang này chỉ dành cho giảng viên giám sát và admin. Tài khoản của bạn là ${esc(ROLE[me.profile?.role] || 'sinh viên')}.</p>`; return; }
     const now = Date.now(), iso = ms => new Date(ms).toISOString();
     const [al, act, sh, ls] = await Promise.all([
       sb.from('safety_alerts_full').select('*').order('created_at', { ascending: false }).limit(60),
       sb.from('bookings').select('id, call_code, nickname, starts_at, minutes, status, listener_id, student_id').in('status', ['booked', 'in_call'])
         .gte('starts_at', iso(now - 2 * 36e5)).lte('starts_at', iso(now + 3 * 36e5)).order('starts_at'),
-      sb.from('supervisor_shifts').select('id, supervisor_id, starts_at, ends_at').gt('ends_at', iso(now)).order('starts_at'),
+      sb.from('supervisor_shifts').select('*').gt('ends_at', iso(now)).order('starts_at'),
       sb.from('listeners').select('id, display_name')]);
     if (route().view !== 'sup') return;
     const err = [al, act, sh, ls].find(r => r.error);
     if (err) { console.error(err.error); if (force) root.innerHTML = `<h1>Giám sát ca trực</h1><p class="sub">Chưa tải được dữ liệu. Kiểm tra mạng rồi tải lại trang.</p>`; return; }
     // lịch hẹn của các cảnh báo (tên gọi, trạng thái) – có thể đã kết thúc nên tải riêng
     const ids = [...new Set(al.data.map(a => a.booking_id))];
-    const [bk, pf] = await Promise.all([
+    const [bk, ct, pf] = await Promise.all([
       ids.length ? sb.from('bookings').select('id, nickname, status, minutes').in('id', ids) : { data: [] },
+      ids.length ? sb.from('booking_contacts').select('booking_id, email').in('booking_id', ids) : { data: [] },
       sb.from('profiles').select('id, nickname').in('id', [...new Set(sh.data.map(s => s.supervisor_id))].concat(me.user.id))]);
     if (route().view !== 'sup') return;
-    const BK = Object.fromEntries((bk.data || []).map(b => [b.id, b])), LN = Object.fromEntries(ls.data.map(l => [l.id, l.display_name])), PN = Object.fromEntries((pf.data || []).map(p => [p.id, p.nickname || 'Giám sát viên']));
+    const MAIL = Object.fromEntries((ct.data || []).map(x => [x.booking_id, x.email])); // email sinh viên tự để lại (nếu có)
+    const BK = Object.fromEntries((bk.data || []).map(b => [b.id, b])), LN = Object.fromEntries(ls.data.map(l => [l.id, l.display_name])), PN = Object.fromEntries((pf.data || []).map(p => [p.id, p.nickname || 'Giảng viên giám sát']));
     const open = al.data.filter(a => !a.resolved_at), done = al.data.filter(a => a.resolved_at).slice(0, 10);
     const onDuty = sh.data.filter(s => +new Date(s.starts_at) <= now), mine = onDuty.find(s => s.supervisor_id === me.user.id);
+    // Ca đang đóng: thử đóng hẳn mỗi lần tải lại (đóng được khi không còn cuộc gọi đang diễn ra)
+    if (mine?.closing) { const r = await sb.rpc('end_my_shift'); if (!r.error && r.data === 'ended') { toast('Các cuộc gọi đã kết thúc. Đã đóng ca.'); renderSup(); return; } }
+    const inProgress = act.data.filter(b => b.status === 'in_call').length;
     // cảnh báo mới → báo ngay (trang tự tải lại mỗi 10 giây)
     if (seenAlerts) { const fresh = open.filter(a => !seenAlerts.has(a.id)); if (fresh.length) { const a = fresh[0], msg = `Cảnh báo an toàn · ${a.call_code}: ${a.risk.slice(0, 80)}`; toast(msg); try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('ULISTEN – cảnh báo an toàn', { body: msg, icon: 'favicon.svg', requireInteraction: true }); } catch (e) {} } }
     seenAlerts = new Set(open.map(a => a.id));
     const sig = JSON.stringify([al.data.map(a => a.id + !!a.resolved_at), act.data.map(b => b.id + b.status), sh.data.map(s => s.id + s.ends_at)]);
     if (!force && sig === supSig) return; supSig = sig;
     const joinable = b => b && ['booked', 'in_call'].includes(b.status);
-    const who = (a, b) => a.raised_by === a.listener_id ? 'Người lắng nghe' : a.raised_by === a.student_id ? 'Sinh viên' : 'Giám sát viên';
+    const who = (a, b) => a.raised_by === a.listener_id ? 'Người lắng nghe' : a.raised_by === a.student_id ? 'Sinh viên' : 'Giảng viên giám sát';
     const alertCard = a => { const b = BK[a.booking_id];
       return `<div class="card sup-al${a.resolved_at ? ' done' : ''}"><div class="row2" style="margin:0;justify-content:space-between"><b>${esc(a.call_code)} · ${who(a, b)} báo lúc ${at(+new Date(a.created_at))}</b>${a.resolved_at ? `<span class="chip">Đã xử lý ${at(+new Date(a.resolved_at))}</span>` : `<span class="chip on"><span class="live" style="background:var(--red)"></span>Chờ xử lý</span>`}</div>
         <p class="risk">${esc(a.risk)}</p>
-        <dl class="kv"><dt>Call ID</dt><dd>${esc(a.call_code)}</dd><dt>Người lắng nghe</dt><dd>${esc(LN[a.listener_id] || '—')} · ID ${shortId(a.listener_id)}</dd><dt>Sinh viên</dt><dd>${esc(b?.nickname || '—')} · ID ${shortId(a.student_id)}</dd><dt>Giờ cuộc gọi</dt><dd>${when(+new Date(a.call_starts_at))}${b ? ` · ${b.minutes} phút · ${{ booked: 'chưa bắt đầu', in_call: 'đang gọi', completed: 'đã kết thúc', no_show: 'sinh viên không vào', cancelled: 'đã huỷ' }[b.status]}` : ''}</dd>${a.notes ? `<dt>Ghi chú xử lý</dt><dd>${esc(a.notes)}</dd>` : ''}</dl>
+        <dl class="kv"><dt>Call ID</dt><dd>${esc(a.call_code)}</dd><dt>Người lắng nghe</dt><dd>${esc(LN[a.listener_id] || '—')} · ID ${shortId(a.listener_id)}</dd><dt>Sinh viên</dt><dd>${esc(b?.nickname || '—')} · ID ${shortId(a.student_id)}</dd>${MAIL[a.booking_id] ? `<dt>Email liên hệ</dt><dd><a href="mailto:${esc(MAIL[a.booking_id])}">${esc(MAIL[a.booking_id])}</a></dd>` : ''}<dt>Giờ cuộc gọi</dt><dd>${when(+new Date(a.call_starts_at))}${b ? ` · ${b.minutes} phút · ${{ booked: 'chưa bắt đầu', in_call: 'đang gọi', completed: 'đã kết thúc', no_show: 'sinh viên không vào', cancelled: 'đã huỷ' }[b.status]}` : ''}</dd>${a.notes ? `<dt>Ghi chú xử lý</dt><dd>${esc(a.notes)}</dd>` : ''}</dl>
         ${a.resolved_at ? '' : `<div class="row2">${joinable(b) ? `<a class="btn btn-a btn-s" href="#/giam-sat/goi/${a.booking_id}">Vào cuộc gọi</a>` : ''}<button class="btn btn-g btn-s" data-resolve="${a.id}">Đánh dấu đã xử lý</button></div>`}</div>`; };
-    root.innerHTML = `<p class="eyebrow">${me.profile.role === 'admin' ? 'Admin trực thay · <a href="#/admin">về trang Quản trị</a>' : 'Giám sát viên'}</p><h1>Giám sát ca trực</h1>
-      <div class="row2">${mine ? `<span class="chip on"><span class="live"></span>Bạn đang trực tới ${hm(+new Date(mine.ends_at))}</span><button class="btn btn-g btn-s" id="shEnd">Kết thúc ca</button>`
+    root.innerHTML = `<p class="eyebrow">${me.profile.role === 'admin' ? 'Admin trực thay · <a href="#/admin">về trang Quản trị</a>' : 'Giảng viên giám sát'}</p><h1>Giám sát ca trực</h1>
+      <div class="row2">${mine?.closing ? `<span class="chip"><span class="live" style="background:var(--amb)"></span>Đang đóng ca · không nhận cuộc gọi mới · chờ ${inProgress || 'các'} cuộc gọi đang diễn ra kết thúc</span>`
+        : mine ? `<span class="chip on"><span class="live"></span>Bạn đang trực tới ${hm(+new Date(mine.ends_at))}</span><button class="btn btn-g btn-s" id="shEnd">Kết thúc ca</button>`
         : `<span class="chip">Bạn chưa vào ca</span><button class="btn btn-a btn-s" id="shStart">Vào ca 4 giờ</button>`}
         ${typeof Notification !== 'undefined' && Notification.permission !== 'granted' ? '<button class="btn btn-g btn-s" id="supNotif">Bật thông báo cảnh báo</button>' : ''}</div>
-      <p class="sub">${onDuty.length ? 'Đang trực: ' + onDuty.map(s => esc(PN[s.supervisor_id] || 'Giám sát viên') + ' (tới ' + hm(+new Date(s.ends_at)) + ')').join(', ') : 'Chưa có giám sát viên nào trong ca. Người lắng nghe và sinh viên sẽ được báo là chưa có người trực.'}</p>
+      <p class="sub">${onDuty.length ? 'Đang trực: ' + onDuty.map(s => esc(PN[s.supervisor_id] || 'Giảng viên giám sát') + (s.closing ? ' (đang đóng ca)' : ' (tới ' + hm(+new Date(s.ends_at)) + ')')).join(', ') : 'Chưa có giảng viên giám sát nào trong ca. Người lắng nghe và sinh viên sẽ được báo là chưa có người trực.'}</p>
       <h2>Cảnh báo chờ xử lý${open.length ? ` (${open.length})` : ''}</h2>
       ${open.length ? open.map(alertCard).join('') : '<div class="empty-note">Không có cảnh báo nào đang chờ.</div>'}
       <h2>Cuộc gọi đang diễn ra và sắp tới</h2>
       ${act.data.length ? `<div class="lst">${act.data.map(b => { const at = +new Date(b.starts_at); return `<div class="li"><span class="av ${avCls(b.id)}">${esc(b.nickname[0])}</span><div class="grow"><div class="nm">${esc(b.nickname)} · ${esc(LN[b.listener_id] || 'Người lắng nghe')}</div><div class="mt">${cap(when(at))} · ${b.minutes} phút · ${esc(b.call_code)} · ${b.status === 'in_call' ? 'đang gọi' : 'chưa bắt đầu'}</div></div>${b.status === 'in_call' ? `<a class="btn btn-g btn-s" href="#/giam-sat/goi/${b.id}">Vào nghe</a>` : ''}</div>`; }).join('')}</div>` : '<div class="empty-note">Không có cuộc gọi nào trong khoảng 2 giờ trước đến 3 giờ tới.</div>'}
       ${done.length ? `<h2>Đã xử lý gần đây</h2>${done.map(alertCard).join('')}` : ''}`;
     $('#shStart')?.addEventListener('click', async e => { e.currentTarget.disabled = true; const r = await sb.from('supervisor_shifts').insert({ supervisor_id: me.user.id, starts_at: iso(Date.now()), ends_at: iso(Date.now() + 4 * 36e5) }); if (r.error) { console.error(r.error); toast('Chưa vào ca được. Thử lại nhé.'); } renderSup(); });
-    $('#shEnd')?.addEventListener('click', async e => { e.currentTarget.disabled = true; const r = await sb.from('supervisor_shifts').update({ ends_at: iso(Date.now()) }).eq('id', mine.id); if (r.error) { console.error(r.error); toast('Chưa kết thúc ca được. Thử lại nhé.'); } renderSup(); });
+    // Kết thúc ca: còn cuộc gọi đang diễn ra mà không ai trực thay thì ca chuyển sang "đang đóng" (ngừng mở cuộc gọi mới) và đóng hẳn khi các cuộc gọi kết thúc
+    $('#shEnd')?.addEventListener('click', async e => {
+      e.currentTarget.disabled = true; const r = await sb.rpc('end_my_shift');
+      if (r.error) { console.error(r.error); toast('Chưa kết thúc ca được. Thử lại nhé.'); }
+      else if (r.data === 'closing') toast('Còn cuộc gọi đang diễn ra và không có ai trực thay: đã ngừng mở cuộc gọi mới, ca sẽ đóng khi các cuộc gọi kết thúc.');
+      else toast('Đã kết thúc ca.');
+      renderSup();
+    });
     $('#supNotif')?.addEventListener('click', async () => { const r = await Notification.requestPermission(); toast(r === 'granted' ? 'Đã bật thông báo cảnh báo.' : 'Bạn có thể bật lại trong cài đặt trình duyệt.'); renderSup(); });
     root.querySelectorAll('[data-resolve]').forEach(btn => btn.addEventListener('click', () => openResolve(al.data.find(a => a.id == btn.dataset.resolve))));
   }
@@ -1085,7 +1167,7 @@
     if (route().bid !== bid) return;
     if (error || !b || !['booked', 'in_call'].includes(b.status)) { toast('Cuộc gọi này đã kết thúc hoặc không mở được.'); nav('#/giam-sat'); return; }
     const lname = L.find(x => x.id === b.listener_id)?.name || 'người lắng nghe';
-    drawCall({ name: b.nickname, initial: b.nickname[0], meta: `Call ID ${b.call_code} · cùng ${lname}`, minutes: b.minutes, bookingId: b.id, role: 'supervisor', selfName: 'Giám sát viên',
+    drawCall({ name: b.nickname, initial: b.nickname[0], meta: `Call ID ${b.call_code} · cùng ${lname}`, minutes: b.minutes, bookingId: b.id, role: 'supervisor', selfName: 'Giảng viên giám sát',
       twoMin: 'Cuộc hẹn sắp hết giờ – bạn có thể tiếp tục nếu cần.',
       note: `<div class="row">${ICON.shield}<div><b style="font-weight:400">Bạn đang giám sát</b><div style="font-size:13px;color:var(--ink-3)">Hai bên được báo khi bạn vào</div></div></div><hr><p>Đánh giá mức nguy cơ. Nguy hiểm tức thời: hướng dẫn gọi 115.</p><p>"Tiếp quản" mời người lắng nghe rời đi, bạn ở lại với sinh viên.</p>`,
       endText: 'Bạn rời cuộc gọi; sinh viên và người lắng nghe vẫn tiếp tục.',
@@ -1094,7 +1176,7 @@
   }
 
   /* ==========================================================================
-     ADMIN – duyệt yêu cầu làm người lắng nghe / giám sát viên, quản lý vai trò tài khoản
+     ADMIN – duyệt yêu cầu làm người lắng nghe / giảng viên giám sát, quản lý vai trò tài khoản
      ========================================================================== */
   let adminTimer = null, adminSig = null, seenReq = null;
   const GENDER = { f: 'Nữ', m: 'Nam' }, STATUS = { active: 'đang dùng', pending: 'chờ duyệt', rejected: 'bị từ chối' };
@@ -1103,7 +1185,7 @@
     const root = $('#adminRoot');
     if (!sb) { root.innerHTML = `<h1>Quản trị</h1><p class="sub">Cần kết nối Supabase (xem supabase/SETUP-SUPABASE.md).</p>`; return; }
     await liveReady;
-    if (!me) { if (force) { root.innerHTML = `<h1>Quản trị</h1><p class="sub">Đăng nhập bằng tài khoản admin.</p><div class="row2"><button class="btn btn-a" id="adIn">Đăng nhập</button></div>`; $('#adIn').addEventListener('click', () => openAuth('in')); } return; }
+    if (!staff()) { if (force) { root.innerHTML = `<h1>Quản trị</h1><p class="sub">Đăng nhập bằng tài khoản admin.</p><div class="row2"><button class="btn btn-a" id="adIn">Đăng nhập</button></div>`; $('#adIn').addEventListener('click', () => openAuth('in')); } return; }
     if (me.profile?.role !== 'admin') { root.innerHTML = `<h1>Quản trị</h1><p class="sub">Trang này chỉ dành cho admin. Tài khoản của bạn là ${esc(ROLE[me.profile?.role] || 'sinh viên')}.</p>`; return; }
     const [rq, us] = await Promise.all([
       sb.from('role_requests').select('id, user_id, email, requested_role, details, status, reason, created_at, decided_at').order('created_at', { ascending: false }).limit(100),
@@ -1126,12 +1208,12 @@
         ${kv([['Tên gọi', nick[r.user_id]], ['Gửi lúc', at(+new Date(r.created_at))]])}${details(r)}${r.reason ? kv([['Lý do', r.reason]]) : ''}
         ${r.status === 'pending' ? `<div class="row2"><button class="btn btn-a btn-s" data-approve="${r.id}">Duyệt</button><button class="btn btn-g btn-s" data-reject="${r.id}">Từ chối</button></div>` : ''}</div>`;
     root.innerHTML = `<p class="eyebrow">Quản trị viên</p><h1>Quản trị</h1><div class="row2"><a class="btn btn-g btn-s" href="#/giam-sat">Mở trang Giám sát (vào ca, cảnh báo an toàn)</a></div>
-      <p class="sub">Duyệt người lắng nghe và giám sát viên mới, đổi vai trò tài khoản. Trang tự tải lại mỗi 30 giây.</p>
+      <p class="sub">Duyệt người lắng nghe và giảng viên giám sát mới, đổi vai trò tài khoản. Trang tự tải lại mỗi 30 giây.</p>
       <h2>Yêu cầu chờ duyệt${pending.length ? ` (${pending.length})` : ''}</h2>
       ${pending.length ? pending.map(reqCard).join('') : '<div class="empty-note">Không có yêu cầu nào đang chờ.</div>'}
       <h2>Tài khoản (${us.data.length})</h2>
       <div class="lst">${us.data.map(u => `<div class="li"><span class="av ${avCls(u.id)}">${esc((u.nickname || u.email || '?')[0])}</span><div class="grow"><div class="nm">${esc(u.nickname || '—')} · ${esc(u.email)}</div><div class="mt">${esc(ROLE[u.role] || u.role)} · ${STATUS[u.status] || u.status} · tạo ${at(+new Date(u.created_at))}${u.last_sign_in_at ? ' · đăng nhập ' + at(+new Date(u.last_sign_in_at)) : ''}</div></div>
-        ${u.id === me.user.id ? '<span class="chip">Bạn</span>' : `<select class="ad-role" data-user="${u.id}" aria-label="Vai trò của ${esc(u.nickname || u.email)}">${Object.entries(ROLE).map(([k, v]) => `<option value="${k}"${k === u.role ? ' selected' : ''}>${v}</option>`).join('')}</select><button class="btn btn-g btn-s ad-del" data-del="${u.id}" aria-label="Xoá tài khoản ${esc(u.nickname || u.email)}">Xoá</button>`}</div>`).join('')}</div>
+        ${/@ulisten\.invalid$/.test(u.email) ? '<span class="chip" title="Người lắng nghe mẫu tạo bằng seed-demo.sql, không đăng nhập được. Đổi vai trò sẽ ẩn hồ sơ và xoá khung giờ của họ.">Tài khoản mẫu</span>' : ''}${u.id === me.user.id ? '<span class="chip">Bạn</span>' : `<select class="ad-role" data-user="${u.id}" aria-label="Vai trò của ${esc(u.nickname || u.email)}">${Object.entries(ROLE).map(([k, v]) => `<option value="${k}"${k === u.role ? ' selected' : ''}>${v}</option>`).join('')}</select><button class="btn btn-g btn-s ad-del" data-del="${u.id}" aria-label="Xoá tài khoản ${esc(u.nickname || u.email)}">Xoá</button>`}</div>`).join('')}</div>
       ${done.length ? `<h2>Đã xử lý gần đây</h2>${done.map(reqCard).join('')}` : ''}`;
     root.querySelectorAll('[data-approve]').forEach(b => b.addEventListener('click', async () => {
       const r = pending.find(x => x.id == b.dataset.approve); b.disabled = true;
@@ -1181,6 +1263,152 @@
   }
 
   /* ==========================================================================
+     MỌI MÀN HÌNH – "Mình cần giúp ngay", "Thoát nhanh", "Mình đang ở nước ngoài", trợ lý tự động, hàng chờ
+     ========================================================================== */
+  // ---------- ở nước ngoài: giờ trực theo giờ địa phương, số khẩn cấp bản địa ----------
+  function abroad() { return ABROAD.find(a => a.c === store.get('abroad')) || null; }
+  function ymd(ms, tz) { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms); }
+  // Giờ địa phương của một thời điểm (rỗng khi đang ở Việt Nam); khác ngày với Việt Nam thì ghi kèm
+  function loc(ms, short, a = abroad()) {
+    if (!a) return '';
+    const t = new Intl.DateTimeFormat('vi-VN', { timeZone: a.tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
+    const dd = Math.round((Date.parse(ymd(ms, a.tz)) - Date.parse(ymd(ms, 'Asia/Ho_Chi_Minh'))) / 864e5);
+    return t + (dd > 0 ? ' hôm sau' : dd < 0 ? ' hôm trước' : '') + (short ? '' : ' giờ nơi bạn ở');
+  }
+  function sosLine() { const a = abroad(); return a ? `${a.n}: ${a.sos}` : 'Việt Nam: 115 (cấp cứu) · 113 (công an)'; }
+  function shiftWindow(a) { const o = vnMidnight(0) + HOURS.open * 36e5; return `${loc(o, true, a)} – ${loc(o + (HOURS.close - HOURS.open) * 36e5, true, a)}`; }
+  function renderAbroad() {
+    const a = abroad(), info = $('#abroadInfo'), btn = $('#abroadBtn');
+    btn.classList.toggle('on', !!a); btn.lastChild.textContent = a ? 'Đang ở ' + a.n : 'Mình đang ở nước ngoài';
+    info.hidden = !a;
+    if (a) info.innerHTML = `Ca trực 20:00 – 23:00 giờ Việt Nam là <b>${shiftWindow(a)}</b> giờ ${esc(a.n)}. Số khẩn cấp ở đó: <b>${esc(a.sos)}</b>. <button type="button" class="lnk" id="abroadChange">Đổi</button>`;
+    updateStatus();
+  }
+  function openAbroad() {
+    const cur = store.get('abroad') || '';
+    modal(`<p class="eyebrow">Du học, làm việc ở nước ngoài</p><h3 id="modalTitle">Bạn đang ở nước nào?</h3><p>ULISTEN trực 20:00 – 23:00 giờ Việt Nam. Chọn nước để xem giờ trực và giờ hẹn theo giờ nơi bạn ở, kèm số khẩn cấp bản địa.</p>
+      <div class="field"><label for="abSel">Quốc gia</label><select id="abSel"><option value="">Mình đang ở Việt Nam</option>${ABROAD.map(a => `<option value="${a.c}"${a.c === cur ? ' selected' : ''}>${esc(a.n)}</option>`).join('')}</select></div>
+      <p id="abPrev" style="font-size:14px;min-height:1.6em"></p>
+      <div class="m-acts"><button class="btn btn-g" data-close>Huỷ</button><button class="btn btn-a" id="abGo">Lưu</button></div>`, c => {
+      const sel = $('#abSel', c), prev = () => { const a = ABROAD.find(x => x.c === sel.value); $('#abPrev', c).textContent = a ? `Giờ trực ở ${a.n}: ${shiftWindow(a)}. Khẩn cấp: ${a.sos}.` : ''; };
+      sel.addEventListener('change', prev); prev();
+      $('#abGo', c).addEventListener('click', () => {
+        sel.value ? store.set('abroad', sel.value) : store.del('abroad'); closeModal(); renderAbroad();
+        if (route().view === 'book') drawBook();
+        toast(sel.value ? 'Giờ hẹn sẽ hiện kèm giờ nơi bạn ở.' : 'Đã dùng giờ Việt Nam.');
+      });
+    });
+  }
+  $('#abroadBtn').addEventListener('click', openAbroad);
+  $('#abroadInfo').addEventListener('click', e => { if (e.target.closest('#abroadChange')) openAbroad(); });
+  renderAbroad();
+
+  // ---------- "Mình cần giúp ngay" ----------
+  let callHelp = null; // trong cuộc gọi: hộp nối giảng viên giám sát của chính cuộc gọi đó
+  const inShiftNow = () => { const h = vnd(Date.now()).getUTCHours(); return h >= HOURS.open && h < HOURS.close; };
+  function openHelp() {
+    if (callHelp) { callHelp(); return; }
+    const bk = store.get('booking'), canAlert = !!(sb && me && bk?.id), a = abroad();
+    modal(`<p class="eyebrow" style="color:var(--red)">Cần giúp ngay</p><h3 id="modalTitle">Bạn không phải ở một mình với chuyện này.</h3>
+      <p>Nếu bạn hoặc ai đó đang gặp nguy hiểm tới tính mạng, hãy gọi số khẩn cấp hoặc đến cơ sở y tế gần nhất ngay.</p>
+      ${a ? '' : '<a class="btn btn-a" href="tel:115" style="width:100%;margin-top:6px;background:var(--end);color:#fff;box-shadow:none">Gọi cấp cứu 115</a>'}
+      <p class="sos-num">Số khẩn cấp · <b>${esc(sosLine())}</b></p>
+      ${canAlert ? `<button class="btn btn-g" id="hpAlert" style="width:100%;margin-top:6px">Báo giảng viên giám sát ca trực</button><div id="hpMsg"></div>`
+        : `<div class="empty-note" style="margin-top:10px">${inShiftNow() ? 'Bây giờ đang trong ca trực. Bạn có thể nói chuyện ngay với một người lắng nghe – không cần tài khoản.' : 'Ca trực mở 20:00 – 23:00 giờ Việt Nam. Bạn có thể đặt lịch trước, không cần tài khoản.'}</div>`}
+      <div class="m-acts"><button class="btn btn-g" data-close>Đóng</button>${canAlert ? '' : '<a class="btn btn-a" href="#/ban-do" data-close>Tìm người lắng nghe</a>'}</div>`, c => {
+      $('#hpAlert', c)?.addEventListener('click', async e => {
+        const btn = e.currentTarget; btn.disabled = true;
+        const { error } = await sb.from('safety_alerts').insert({ booking_id: bk.id, raised_by: me.user.id, risk: 'Sinh viên bấm "Mình cần giúp ngay" (ngoài cuộc gọi)' });
+        if (error) { console.error(error); btn.disabled = false; $('#hpMsg', c).innerHTML = '<p style="margin-top:10px;color:var(--red)">Chưa gửi được. Nếu bạn đang gặp nguy hiểm, hãy gọi số khẩn cấp ngay.</p>'; return; }
+        const st = (await sb.rpc('shift_state')).data;
+        $('#hpMsg', c).innerHTML = st === 'on' ? '<div class="sup"><span class="live"></span>Đã báo giảng viên giám sát ca trực. Họ sẽ liên hệ với bạn qua lịch hẹn này.</div>'
+          : '<p style="margin-top:10px;color:var(--red)">Đã gửi, nhưng lúc này chưa có giảng viên giám sát trong ca. Nếu bạn đang gặp nguy hiểm, hãy gọi số khẩn cấp ngay.</p>';
+      });
+    });
+  }
+  $('#fabHelp').addEventListener('click', openHelp);
+
+  // ---------- "Thoát nhanh" (nút hoặc bấm Shift 3 lần liền) ----------
+  // Xoá dữ liệu của ULISTEN trên trình duyệt (lịch hẹn trên máy, biệt danh, phiên đăng nhập) rồi thay trang bằng một trang trung tính.
+  // location.replace: bấm Quay lại không trở về ULISTEN. Đang trong cuộc gọi thì báo bên kia trước khi ngắt.
+  const NEUTRAL_PAGE = 'https://www.google.com/search?q=d%E1%BB%B1+b%C3%A1o+th%E1%BB%9Di+ti%E1%BA%BFt';
+  let exiting = false;
+  async function quickExit() {
+    if (exiting) return; exiting = true;
+    try { if (C.send) await Promise.race([C.send('bye', { quick: true }), new Promise(r => setTimeout(r, 400))]); } catch (e) {}
+    try { endCallMedia(); } catch (e) {}
+    try { Object.keys(localStorage).filter(k => k.startsWith('ulisten:') || k.startsWith('sb-')).forEach(k => localStorage.removeItem(k)); sessionStorage.clear(); } catch (e) {}
+    location.replace(NEUTRAL_PAGE);
+  }
+  const fabShown = () => getComputedStyle($('#fab')).display !== 'none';
+  $('#fabExit').addEventListener('click', quickExit);
+  let shiftTaps = [];
+  addEventListener('keydown', e => {
+    if (e.key !== 'Shift') { shiftTaps = []; return; }
+    if (e.repeat) return;
+    const t = performance.now(); shiftTaps = shiftTaps.filter(x => t - x < 1500).concat(t);
+    if (shiftTaps.length >= 3 && fabShown()) quickExit();
+  });
+
+  // ---------- trợ lý tự động (chỉ nhắn tin) ----------
+  // Ngoài ca trực: chỉ tiếp nhận – giờ mở cửa, đặt lịch vào ca gần nhất, chỉ đường khi cần giúp gấp; không trò chuyện tâm sự.
+  // Trong hàng chờ: ở cạnh bạn trong lúc chờ (thở chậm, xem giờ trống), nói rõ mình không thay được người lắng nghe.
+  // shortcut: trả lời theo từ khoá, chưa dùng mô hình ngôn ngữ; muốn trò chuyện tự nhiên hơn cần máy chủ gọi API (khoá API không được để trên web).
+  function openAssistant(mode) {
+    const q = mode === 'queue', inShift = inShiftNow();
+    modal(`<p class="eyebrow">Trợ lý ULISTEN · tự động</p><h3 id="modalTitle">${q ? 'Trò chuyện tạm trong lúc chờ' : 'Giờ trực và đặt lịch'}</h3>
+      <div class="chat" id="chat" aria-live="polite"></div>
+      <div class="chips chat-quick" id="chatQuick"></div>
+      <form class="chat-in" id="chatF"><input id="chatTxt" maxlength="300" autocomplete="off" placeholder="Nhập tin nhắn…" aria-label="Tin nhắn cho trợ lý"><button class="btn btn-a btn-s">Gửi</button></form>
+      <p class="chat-note">Trợ lý là chương trình tự động, không phải người lắng nghe. Tin nhắn không được lưu lại.</p>`, c => {
+      const box = $('#chat', c);
+      const say = (html, who = 'bot') => { const p = document.createElement('div'); p.className = 'msg ' + who; p.innerHTML = html; box.appendChild(p); box.scrollTop = box.scrollHeight; };
+      const quick = list => $('#chatQuick', c).innerHTML = list.map(([k, t]) => `<button type="button" class="chip" data-k="${k}">${t}</button>`).join('');
+      const hours = () => `ULISTEN trực mỗi tối <b>20:00 – 23:00 giờ Việt Nam</b>${abroad() ? ` (<b>${shiftWindow()}</b> giờ nơi bạn ở)` : ''}. Bạn đặt lịch trước tối đa 7 tối, mỗi cuộc gọi 15, 20 hoặc 30 phút, không cần tài khoản.`;
+      const book = () => { const e = earliestAny(L); if (!e) return 'Hiện chưa có khung giờ trống nào trong 7 tối tới. Bạn quay lại sau nhé.'; const t = +slotAt(e.day, e.i), lt = loc(t);
+        return `Ca gần nhất còn trống: <b>${esc(e.l.name)}</b> (quê ${esc(PROV[e.l.prov].n)}) lúc <b>${SLOTS[e.i]} ${dayName(e.day)}</b>${lt ? ' · ' + lt : ''}.<br><a class="btn btn-a btn-s" href="#/hen/${e.l.prov}?l=${e.l.id}&s=${e.i}&d=${e.day}" data-close style="margin-top:8px">Đặt giờ này</a>`; };
+      const help = () => `Nếu bạn đang gặp nguy hiểm tới tính mạng, hãy gọi ngay <b>${esc(sosLine())}</b>. Bạn cũng có thể bấm nút đỏ “Mình cần giúp ngay” ở góc màn hình.`;
+      const breathe = () => 'Mình thở cùng nhau nhé: hít vào chậm 4 nhịp, giữ 4 nhịp, thở ra 6 nhịp. Lặp lại vài lần. Không cần làm đúng, chỉ cần chậm lại một chút.';
+      const other = () => q ? 'Cảm ơn bạn đã nhắn. Mình là trợ lý tự động nên không trò chuyện sâu được – người lắng nghe sẽ ở đây với bạn sớm thôi. Trong lúc chờ, bạn muốn thở chậm cùng mình hay xem giờ trống gần nhất?'
+        : inShift ? 'Mình chỉ giúp xem giờ trực và đặt lịch. Bây giờ đang trong ca trực, bạn có thể nói chuyện với một người lắng nghe thật.'
+        : 'Ngoài giờ trực, mình chỉ hỗ trợ giờ mở cửa và đặt lịch vào ca gần nhất. Bạn muốn xem ca gần nhất không?';
+      const ANSWER = { hours, book, help, breathe, other };
+      // dấu hiệu nguy hiểm luôn được ưu tiên trả lời trước
+      const CRISIS = /tu tu|tu sat|tu hai|khong muon song|muon chet|chet di|cat tay|nhay lau|nguy hiem/;
+      const intent = t => { const n = norm(t); return CRISIS.test(n) ? 'help' : /gio|mo cua|khi nao|luc nao/.test(n) ? 'hours' : /dat|hen|lich|trong/.test(n) ? 'book' : q && /tho|binh tinh|lo|hoang|so/.test(n) ? 'breathe' : 'other'; };
+      if (q) { say('Trong lúc chờ người lắng nghe, mình ở đây với bạn. Mình là trợ lý tự động nên không thay được người lắng nghe, nhưng có thể giúp bạn thở chậm lại, xem giờ trống, hoặc chỉ cách nhờ giúp ngay.'); quick([['breathe', 'Thở chậm cùng mình'], ['book', 'Giờ trống gần nhất'], ['help', 'Mình cần giúp ngay']]); }
+      else if (!inShift) { say('Chào bạn, mình là trợ lý tự động của ULISTEN. Bây giờ là ngoài giờ trực (20:00 – 23:00 giờ Việt Nam), nên mình chỉ giúp bạn xem giờ mở cửa và đặt lịch vào ca gần nhất – mình không trò chuyện tâm sự.'); quick([['hours', 'Giờ mở cửa'], ['book', 'Đặt lịch ca gần nhất'], ['help', 'Mình cần giúp ngay']]); }
+      else { say('Bây giờ đang trong giờ trực, bạn có thể nói chuyện với một người lắng nghe thật. Mình giúp bạn xem giờ trống và đặt lịch.'); quick([['book', 'Giờ trống gần nhất'], ['hours', 'Giờ mở cửa'], ['help', 'Mình cần giúp ngay']]); }
+      $('#chatQuick', c).addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; say(esc(b.textContent), 'me'); say(ANSWER[b.dataset.k]()); });
+      $('#chatF', c).addEventListener('submit', e => { e.preventDefault(); const inp = $('#chatTxt', c), t = inp.value.trim(); if (!t) return; inp.value = ''; say(esc(t), 'me'); say(ANSWER[intent(t)]()); });
+    });
+  }
+  $('#statusChip').addEventListener('click', () => openAssistant());
+
+  // ---------- hàng chờ: trong ca trực nhưng mọi người lắng nghe đều bận ----------
+  // Người lắng nghe có giờ trống bắt đầu trong 30 phút tới (tối nay)
+  function freeSoon(list) {
+    const now = Date.now();
+    for (let i = 0; i < SLOTS.length; i++) { const t = +slotAt(0, i); if (t > now && t - now <= 30 * 60000) for (const l of list) if (slotsOf(l, 0)[i] === 'f') return { l, i, day: 0 }; }
+    return null;
+  }
+  let queueTimer = null;
+  function renderQueue(params) {
+    const root = $('#queueRoot'), now = Date.now(), k = PROV[params.p] ? params.p : L[0]?.prov;
+    const cur = SLOTS.findIndex((_, i) => { const t = +slotAt(0, i); return t <= now && now < t + 30 * 60000; });
+    const busy = cur < 0 ? 0 : L.filter(l => slotsOf(l, 0)[cur] === 'b').length;
+    const soon = freeSoon(L), next = earliest(L, 0), waitMin = next ? Math.max(1, Math.round((+slotAt(0, next.i) - now) / 60000)) : null;
+    root.innerHTML = `<p class="eyebrow">Không gian chờ · ${inShiftNow() ? 'đang trong ca trực' : 'ngoài giờ trực'}</p>
+      <h1>${soon ? 'Có người lắng nghe sắp rảnh rồi.' : 'Mọi người lắng nghe đang bận một chút.'}</h1>
+      <p class="sub">Bạn cứ ở lại trang này. Trang tự kiểm tra lại mỗi 30 giây và báo ngay khi có người rảnh.</p>
+      <div class="q-stats"><div class="card"><b>#${busy + 1}</b><span>Số thứ tự của bạn (ước tính)</span></div><div class="card"><b>${waitMin == null ? 'Chưa rõ' : waitMin < 60 ? '~' + waitMin + ' phút' : '~' + Math.floor(waitMin / 60) + ' giờ' + (waitMin % 60 ? ' ' + (waitMin % 60) + ' phút' : '')}</b><span>Thời gian chờ dự kiến${next ? ` · tới ${SLOTS[next.i]}${loc(+slotAt(0, next.i)) ? ' (' + loc(+slotAt(0, next.i)) + ')' : ''}` : ''}</span></div></div>
+      ${soon ? `<div class="quick" style="margin-top:18px">${ICON.bolt}<div class="grow"><b>${esc(soon.l.name)} rảnh lúc ${SLOTS[soon.i]}</b><small>Quê ${esc(PROV[soon.l.prov].n)} · giữ chỗ ngay để không lỡ</small></div><a class="btn btn-a btn-s" href="#/hen/${soon.l.prov}?l=${soon.l.id}&s=${soon.i}&d=0">Giữ chỗ</a></div>` : ''}
+      <div class="q-acts"><button class="btn btn-g" id="qAi">Trò chuyện tạm với Trợ lý AI</button><a class="btn btn-g" href="${k ? `#/hen/${k}?step=2` : '#/ban-do'}">Hẹn giờ khác</a></div>
+      <p class="sub" style="margin-top:18px">Nếu bạn đang gặp nguy hiểm, đừng chờ: bấm “Mình cần giúp ngay” hoặc gọi ${esc(sosLine())}.</p>`;
+    $('#qAi').addEventListener('click', () => openAssistant('queue'));
+  }
+
+  /* ==========================================================================
      ROUTER
      ========================================================================== */
   function route() {
@@ -1190,6 +1418,7 @@
     if (parts[0] === 'ban-do') return { view: 'home', map: true, region: parts[1], prov: parts[2], params };
     if (parts[0] === 'hen' && PROV[parts[1]]) return { view: 'book', prov: parts[1], params };
     if (parts[0] === 'phong-cho') return { view: 'wait', params };
+    if (parts[0] === 'hang-cho') return { view: 'queue', params };
     if (parts[0] === 'goi') return { view: 'call', params };
     if (parts[0] === 'xong') return { view: 'done', params };
     if (parts[0] === 'truc') return parts[1] === 'goi' && parts[2] ? { view: 'call', bid: parts[2], params } : { view: 'listen', params };
@@ -1205,7 +1434,7 @@
     else if (me?.profile?.role === 'listener') { cta.textContent = 'Lịch trực'; cta.href = '#/truc'; }
     else if (me?.profile?.role === 'supervisor') { cta.textContent = 'Giám sát'; cta.href = '#/giam-sat'; }
     else if (me?.profile?.role === 'admin') { cta.textContent = 'Quản trị'; cta.href = '#/admin'; }
-    else if (bk && v !== 'wait' && v !== 'call') { cta.textContent = 'Lịch hẹn ' + SLOTS[bk.slot]; cta.href = '#/phong-cho'; }
+    else if (bk && v !== 'wait' && v !== 'call') { cta.textContent = 'Lịch hẹn ' + hm(bk.at); cta.href = '#/phong-cho'; }
     else { cta.textContent = 'Bắt đầu'; cta.href = '#/ban-do'; }
   }
   let prevView = null;
@@ -1217,9 +1446,12 @@
     if (prevView === 'sup' && r.view !== 'sup') clearInterval(supTimer);
     if (prevView === 'admin' && r.view !== 'admin') clearInterval(adminTimer);
     if (prevView === 'book' && r.view !== 'book') clearInterval(bookTimer);
+    if (prevView === 'queue' && r.view !== 'queue') clearInterval(queueTimer);
+    if (r.view !== 'call') callHelp = null;
     Player.stop(); closeModal();
     $$('.view').forEach(v => v.hidden = v.dataset.view !== r.view);
     document.body.dataset.view = r.view;
+    document.body.classList.toggle('staff-call', r.view === 'call' && !!r.bid); // người lắng nghe, giảng viên trong cuộc gọi: không hiện nút của sinh viên
     // thanh tab dưới trên điện thoại: đánh dấu mục đang mở
     $$('.tabbar a').forEach(t => t.toggleAttribute('aria-current', t.dataset.tab === (r.view === 'wait' ? 'wait' : r.view === 'home' ? (r.map ? 'map' : 'home') : '')));
     $$('.tabbar a[aria-current]').forEach(t => t.setAttribute('aria-current', 'page'));
@@ -1248,6 +1480,7 @@
       if (r.view === 'sup') { renderSup(); clearInterval(supTimer); supTimer = setInterval(() => renderSup(false), 10000); document.title = 'Giám sát ca trực – ULISTEN'; }
       if (r.view === 'listen') { renderPortal(); clearInterval(portalTimer); portalTimer = setInterval(() => renderPortal(false), 30000); document.title = 'Lịch trực – ULISTEN'; }
       if (r.view === 'done') { renderDone(); document.title = 'Cảm ơn bạn – ULISTEN'; }
+      if (r.view === 'queue') { renderQueue(r.params); clearInterval(queueTimer); queueTimer = setInterval(async () => { if (sb) await loadLive().catch(() => {}); if (route().view === 'queue') renderQueue(route().params); }, 30000); document.title = 'Hàng chờ – ULISTEN'; }
     }
     renderCta();
     $('#top').classList.toggle('solid', r.view !== 'home' || scrollY > 30);
