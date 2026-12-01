@@ -58,6 +58,29 @@ Mọi quyền được kiểm tra trong cơ sở dữ liệu: người dùng kh�
 
 **Cách cũ bằng SQL** vẫn dùng được khi cần: [`add-listener.sql`](add-listener.sql) (gán vai trò, tạo hồ sơ và mở lịch 7 tối tới cho một tài khoản) và [`add-supervisor.sql`](add-supervisor.sql).
 
+## 6. Trợ lý AI (Gemini)
+Trợ lý trong khung chat (bấm chip giờ trực ở đầu trang, hoặc nút "Trò chuyện tạm với Trợ lý AI" ở hàng chờ) gọi hàm `assistant` trên Supabase; khoá Gemini nằm ở máy chủ, không xuống trình duyệt. Chưa cài hàm này thì trợ lý tự trả lời theo từ khoá như trước.
+
+1. Lấy khoá: vào **Google AI Studio → Get API key** (https://aistudio.google.com/apikey).
+   **Nên bật thanh toán (gói trả phí)** cho dự án Google đó: với gói miễn phí, Google có thể dùng nội dung tin nhắn để cải thiện sản phẩm, mà tin nhắn của sinh viên có thể nhạy cảm. Tin nhắn đã được giới hạn 30 tin mỗi 10 phút cho một địa chỉ IP, mỗi câu trả lời tối đa 800 token.
+2. Supabase → **Edge Functions → Secrets**: thêm `GEMINI_API_KEY` = khoá vừa lấy. (Tuỳ chọn: `GEMINI_MODEL`, mặc định `gemini-2.5-flash`.)
+3. **Edge Functions → Deploy a new function → Via Editor**, đặt tên đúng `assistant`, xoá code mẫu, dán toàn bộ [`functions/assistant/index.ts`](functions/assistant/index.ts) → **Deploy**.
+4. Mở hàm `assistant` → **Details** (hoặc Settings) → **tắt "Enforce JWT verification"** (sinh viên chưa có phiên vẫn hỏi được) → Save.
+
+## 7. Email xác nhận và nhắc lịch (Resend)
+Khi sinh viên để lại email, hàm `send-reminders` gửi một email xác nhận ngay (trong vòng 5 phút) và một email nhắc trước giờ hẹn 1 tiếng. Email cố ý kín đáo, không nhắc chuyện sức khoẻ tinh thần. Email của lịch hẹn đã qua 7 ngày tự bị xoá.
+
+1. Tạo tài khoản https://resend.com → **API Keys → Create** (quyền Sending).
+2. **Domains → Add domain**, thêm các bản ghi DNS Resend đưa ra cho tên miền của nhóm và chờ xác minh. Chưa có tên miền thì chỉ thử được bằng địa chỉ `onboarding@resend.dev`, và **chỉ gửi được tới email của chính tài khoản Resend**.
+3. Supabase → **Edge Functions → Secrets**, thêm:
+   - `RESEND_API_KEY` = khoá Resend
+   - `MAIL_FROM` = ví dụ `ULISTEN <nhac-lich@ten-mien-cua-nhom.vn>` (thử nghiệm: `ULISTEN <onboarding@resend.dev>`)
+   - `CRON_SECRET` = một chuỗi ngẫu nhiên dài, tự đặt (ví dụ tạo bằng PowerShell: `[guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')`)
+   - `SITE_URL` = `https://project-ulisten.vercel.app`
+4. **Deploy a new function → Via Editor**, tên `send-reminders`, dán [`functions/send-reminders/index.ts`](functions/send-reminders/index.ts) → Deploy → **tắt "Enforce JWT verification"** (hàm tự kiểm tra `CRON_SECRET`).
+5. Chạy lại [`schema.sql`](schema.sql) (thêm cột ghi lúc đã gửi), rồi mở [`email-reminders.sql`](email-reminders.sql), **thay `ĐỔI-THÀNH-CRON-SECRET` bằng đúng chuỗi ở bước 3** và Run. Lệnh này bật `pg_cron`, `pg_net` và đặt lịch gọi hàm mỗi 5 phút.
+6. Kiểm tra: đặt một lịch hẹn có email của bạn; trong 5 phút sẽ có email xác nhận. Xem lần chạy gần nhất: `select status, return_message from cron.job_run_details order by start_time desc limit 5;` và tab **Logs** của hàm `send-reminders`.
+
 ## Có gì trong cơ sở dữ liệu
 
 | Bảng | Dùng cho | Ai xem / sửa |
@@ -71,9 +94,10 @@ Mọi quyền được kiểm tra trong cơ sở dữ liệu: người dùng kh�
 | `safety_alerts` | Cảnh báo an toàn | Người trong cuộc gọi gửi; giảng viên giám sát xem đủ Call ID, Listener ID, User ID, giờ gọi, nguy cơ, và đánh dấu đã xử lý |
 | `ratings` | Sinh viên chấm trải nghiệm và người lắng nghe | Sinh viên chấm một lần; giảng viên giám sát xem |
 | `listener_reports` | Người lắng nghe báo cáo sau cuộc gọi và khảo sát | Người lắng nghe; giảng viên giám sát xem |
+| `booking_contacts` | Email sinh viên tự nguyện để lại, lúc đã gửi email xác nhận và nhắc | Sinh viên đó, giảng viên giám sát, admin; người lắng nghe không xem được. Tự xoá sau 7 ngày |
 
 ## Kiểm tra quyền truy cập (không cần Supabase)
-`test-schema.mjs` chạy `schema.sql` trên một Postgres trong Node và thử 32 tình huống (đặt trùng giờ, xem lịch người khác, tự nâng quyền, duyệt tài khoản…):
+`test-schema.mjs` chạy `schema.sql` trên một Postgres trong Node và thử 43 tình huống (đặt trùng giờ, xem lịch người khác, tự nâng quyền, duyệt tài khoản, ca trực, email…):
 
 ```sh
 cd supabase
@@ -83,5 +107,4 @@ node test-schema.mjs
 
 Sửa `schema.sql` xong thì chạy lại để chắc không mở nhầm quyền.
 
-## Chưa làm ở bước này
-Trang web mới có đăng nhập. Đặt hẹn, phòng chờ, cuộc gọi vẫn chạy như bản demo (lưu trên trình duyệt). Các bước sau sẽ nối từng phần vào các bảng trên.
+Hai Edge Function có bài kiểm tra riêng (giả lập Gemini, Resend, cơ sở dữ liệu): `node supabase/functions/test-functions.mjs`.
