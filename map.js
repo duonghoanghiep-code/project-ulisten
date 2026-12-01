@@ -26,12 +26,12 @@
       this.box.querySelector('.map-svg').appendChild(svg);
       const defs = el('defs', {}, svg);
       defs.innerHTML = `
-        <linearGradient id="g-dim" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="260" y2="873"><stop offset="0" stop-color="#2d3978"/><stop offset="1" stop-color="#222b62"/></linearGradient>
-        <linearGradient id="g-lit" gradientUnits="userSpaceOnUse" x1="100" y1="120" x2="420" y2="760"><stop offset="0" stop-color="#ffe3ab"/><stop offset=".5" stop-color="#f8b866"/><stop offset="1" stop-color="#ea8e45"/></linearGradient>
-        <linearGradient id="g-hot" gradientUnits="userSpaceOnUse" x1="100" y1="120" x2="420" y2="760"><stop offset="0" stop-color="#fff5dc"/><stop offset="1" stop-color="#ffc979"/></linearGradient>
+        <linearGradient id="g-dim" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="260" y2="873"><stop offset="0" style="stop-color:var(--map-dim-1)"/><stop offset="1" style="stop-color:var(--map-dim-2)"/></linearGradient>
+        <linearGradient id="g-lit" gradientUnits="userSpaceOnUse" x1="100" y1="120" x2="420" y2="760"><stop offset="0" style="stop-color:var(--map-lit-1)"/><stop offset=".5" style="stop-color:var(--map-lit-2)"/><stop offset="1" style="stop-color:var(--map-lit-3)"/></linearGradient>
+        <linearGradient id="g-hot" gradientUnits="userSpaceOnUse" x1="100" y1="120" x2="420" y2="760"><stop offset="0" style="stop-color:var(--paper)"/><stop offset="1" style="stop-color:var(--map-lit-1)"/></linearGradient>
         <filter id="f-glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="12"/></filter>
         <filter id="f-shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6"/></filter>
-        <radialGradient id="g-dot"><stop offset="0" stop-color="#fff6de"/><stop offset=".35" stop-color="#ffc56e" stop-opacity=".9"/><stop offset="1" stop-color="#ff9a3c" stop-opacity="0"/></radialGradient>`;
+        <radialGradient id="g-dot"><stop offset="0" style="stop-color:var(--map-lit-1)"/><stop offset=".35" style="stop-color:var(--map-lit-2)" stop-opacity=".9"/><stop offset="1" style="stop-color:var(--map-lit-3)" stop-opacity="0"/></radialGradient>`;
       this.D.provs.forEach(p => el('path', { id: 'p-' + p.k, d: p.d }, defs));
       for (const r in this.D.regions) el('path', { id: 'rg-' + r, d: this.D.regions[r] }, defs);
       el('path', { id: 'isl-hoangsa', d: this.D.isl.hoangsa }, defs);
@@ -145,7 +145,7 @@
       el('use', { href, class: 'sh', filter: 'url(#f-shadow)' }, g);
       el('use', { href, class: 'gl', filter: 'url(#f-glow)' }, g);
       for (let i = 0; i < depth; i++) {
-        const t = i / depth, c = `rgb(${Math.round(122 + 70 * t)},${Math.round(58 + 42 * t)},${Math.round(20 + 22 * t)})`;
+        const t = i / depth, c = `rgb(${Math.round(110 + 58 * t)},${Math.round(40 + 31 * t)},${Math.round(22 + 22 * t)})`;
         el('use', { href, class: 'sd', fill: c, stroke: c, style: `--i:${i}` }, g);
       }
       const top = el('g', { class: 'top' }, g);
@@ -239,7 +239,7 @@
         this.click(t.dataset.k);
       };
       svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', e => { pts.delete(e.pointerId); down = null; pinch = null; });
-      this.box.addEventListener('wheel', e => { e.preventDefault(); this.zoomBy(Math.exp(e.deltaY * 0.0016), e.clientX, e.clientY); }, { passive: false });
+      this.box.addEventListener('wheel', e => { if (this.level === 'country' && !e.ctrlKey) return; /* trang chủ: để con lăn cuộn trang */ e.preventDefault(); this.zoomBy(Math.exp(e.deltaY * 0.0016), e.clientX, e.clientY); }, { passive: false });
       this.mm && this.mm.addEventListener('click', () => this.opt.onCountry && this.opt.onCountry());
     }
     hover(k) {

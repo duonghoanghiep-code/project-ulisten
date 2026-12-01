@@ -5,7 +5,7 @@
 -- Cuộc gọi là âm thanh nối thẳng giữa hai trình duyệt (WebRTC), không đi qua máy chủ
 -- và không được ghi âm. Supabase chỉ chuyển vài tin nhắn để hai bên tìm thấy nhau,
 -- trên kênh tên 'call:<id lịch hẹn>'. Chỉ sinh viên và người lắng nghe của lịch hẹn đó
--- (và giám sát viên, admin) được gửi/nhận trên kênh.
+-- (và giảng viên giám sát, admin) được gửi/nhận trên kênh.
 -- ==========================================================================
 
 create or replace function public.can_join_call(topic text) returns boolean
@@ -15,6 +15,8 @@ language sql stable security definer set search_path = public as $$
     where 'call:' || b.id::text = topic
       and b.status in ('booked', 'in_call')
       and (b.student_id = auth.uid() or b.listener_id = auth.uid() or public.is_staff())
+      -- cuộc gọi chưa bắt đầu chỉ mở khi có giảng viên giám sát trực; cuộc gọi đang diễn ra thì luôn giữ
+      and (b.status = 'in_call' or public.supervisor_on_duty() or public.is_staff())
   )
 $$;
 

@@ -77,3 +77,34 @@ window.REGIONS = {
   trung: { name: 'Miền Trung', short: 'Trung' },
   nam:   { name: 'Miền Nam',  short: 'Nam' },
 };
+
+/* "Mình đang ở nước ngoài": giờ địa phương của ca trực và số khẩn cấp bản địa.
+   tz là múi giờ IANA (nước nhiều múi giờ thì ghi rõ thành phố). */
+window.ABROAD = [
+  { c: 'jp', n: 'Nhật Bản', tz: 'Asia/Tokyo', sos: '110 (cảnh sát) · 119 (cấp cứu, cứu hoả)' },
+  { c: 'kr', n: 'Hàn Quốc', tz: 'Asia/Seoul', sos: '112 (cảnh sát) · 119 (cấp cứu, cứu hoả)' },
+  { c: 'cn', n: 'Trung Quốc', tz: 'Asia/Shanghai', sos: '110 (cảnh sát) · 120 (cấp cứu)' },
+  { c: 'tw', n: 'Đài Loan', tz: 'Asia/Taipei', sos: '110 (cảnh sát) · 119 (cấp cứu)' },
+  { c: 'sg', n: 'Singapore', tz: 'Asia/Singapore', sos: '999 (cảnh sát) · 995 (cấp cứu)' },
+  { c: 'my', n: 'Malaysia', tz: 'Asia/Kuala_Lumpur', sos: '999' },
+  { c: 'th', n: 'Thái Lan', tz: 'Asia/Bangkok', sos: '191 (cảnh sát) · 1669 (cấp cứu)' },
+  { c: 'au', n: 'Úc (Sydney, Melbourne)', tz: 'Australia/Sydney', sos: '000' },
+  { c: 'nz', n: 'New Zealand', tz: 'Pacific/Auckland', sos: '111' },
+  { c: 'us-e', n: 'Mỹ (bờ Đông, New York)', tz: 'America/New_York', sos: '911' },
+  { c: 'us-w', n: 'Mỹ (bờ Tây, Los Angeles)', tz: 'America/Los_Angeles', sos: '911' },
+  { c: 'ca', n: 'Canada (Toronto)', tz: 'America/Toronto', sos: '911' },
+  { c: 'uk', n: 'Anh', tz: 'Europe/London', sos: '999 hoặc 112' },
+  { c: 'fr', n: 'Pháp', tz: 'Europe/Paris', sos: '112 · 15 (cấp cứu SAMU)' },
+  { c: 'de', n: 'Đức', tz: 'Europe/Berlin', sos: '112 (cấp cứu) · 110 (cảnh sát)' },
+  { c: 'nl', n: 'Hà Lan', tz: 'Europe/Amsterdam', sos: '112' },
+  { c: 'fi', n: 'Phần Lan', tz: 'Europe/Helsinki', sos: '112' },
+  { c: 'ru', n: 'Nga (Moskva)', tz: 'Europe/Moscow', sos: '112' },
+];
+
+/* U-Care – kênh hỗ trợ tâm lý chuyên sâu của Trường, hiện ở màn hình sau cuộc gọi.
+   Điền thông tin liên hệ thật vào contacts, ví dụ { label: 'Email', value: '…', href: 'mailto:…' }. Để trống thì chỉ hiện tên và mô tả. */
+window.UCARE = {
+  name: 'U-Care',
+  desc: 'Kênh hỗ trợ tâm lý chuyên sâu của Trường Đại học Ngoại ngữ – ĐHQGHN, với chuyên gia tư vấn.',
+  contacts: [],
+};
