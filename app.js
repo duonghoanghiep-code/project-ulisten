@@ -51,8 +51,8 @@
     const h = vnd(Date.now()).getUTCHours(), open = h >= HOURS.open && h < HOURS.close, chip = $('#statusChip');
     chip.classList.toggle('closed', !open);
     const a = abroad(), o = vnMidnight(h >= HOURS.close ? 1 : 0) + HOURS.open * 36e5; // ở nước ngoài: kèm giờ mở theo giờ địa phương
-    chip.lastElementChild.textContent = (open ? 'Đang mở · tới 23:00' : (h < HOURS.open ? 'Tối nay mở 20:00 – 23:00' : 'Mở lại 20:00 tối mai')) + (a && !open ? ` · ${loc(o, true, a)} nơi bạn ở` : '');
-    chip.title = open ? 'Đang trong giờ trực · hỏi trợ lý' : 'Ngoài giờ trực · hỏi trợ lý về giờ mở cửa và đặt lịch';
+    // nút ghi 'Trợ lý AI'; giờ trực nằm ở chú thích khi rê chuột
+    chip.title = 'Trợ lý AI · ' + (open ? 'Đang mở · tới 23:00' : (h < HOURS.open ? 'Tối nay mở 20:00 – 23:00' : 'Mở lại 20:00 tối mai')) + (a && !open ? ` · ${loc(o, true, a)} nơi bạn ở` : '');
   }
   updateStatus(); setInterval(updateStatus, 60000);
   addEventListener('scroll', () => $('#top').classList.toggle('solid', scrollY > 30), { passive: true });

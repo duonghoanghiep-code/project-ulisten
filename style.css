@@ -503,6 +503,9 @@ body:is([data-view=home],[data-view=explore],[data-view=book],[data-view=wait],[
 .fab-exit kbd{font:inherit;font-size:11px;font-weight:500;color:var(--ink-3);border:1px solid var(--line-2);border-radius:6px;padding:0 5px}
 .sos-num{font-size:14px;margin:12px 0 0}
 .status{cursor:pointer}
+.ai-btn{color:var(--amb);border-color:var(--amb-line)}
+.ai-btn:hover{background:var(--amb-soft)}
+.ai-btn svg{width:17px;height:17px;fill:currentColor;flex:none}
 /* ---------- ở nước ngoài ---------- */
 .abroad-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .abroad-info{max-width:620px;margin:14px auto 0;font-size:14px;color:var(--ink-2);background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 16px}
@@ -629,8 +632,6 @@ body:is([data-view=home],[data-view=explore],[data-view=book],[data-view=wait],[
 @media (min-width:861px){.hero h1 .ln{white-space:nowrap}} /* điện thoại vẫn xuống dòng */
 @media (max-width:520px){
   .hero h1{font-size:min(30px,7.4vw)}
-  /* đầu trang trên điện thoại: đủ chỗ cho logo, nút chế độ, tài khoản và nút chính */
-  #statusChip{display:none}
   .logo{font-size:16px;letter-spacing:.1em;gap:8px} .logo i{width:30px;height:30px}
 }
 /* ô tìm kiếm và dòng gợi ý không kéo dài theo cột slogan */
