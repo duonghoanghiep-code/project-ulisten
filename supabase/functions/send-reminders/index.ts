@@ -41,6 +41,7 @@ export function buildEmail(kind, row, site) {
   const how = 'Mở ULISTEN trên đúng trình duyệt bạn đã dùng để đặt lịch, vào Phòng chờ và bấm "Vào cuộc gọi" (nút mở trước giờ hẹn 10 phút).';
   const lines = [`Chào ${b.nickname},`, lead, how, `Mã hẹn: ${b.call_code}. Bạn có thể huỷ trong Phòng chờ bất cứ lúc nào, không cần giải thích.`,
     'Nếu bạn đang gặp nguy hiểm tới tính mạng, hãy gọi 115 (hoặc số khẩn cấp nơi bạn ở) ngay.',
+    'Cần hỗ trợ tâm lý gấp tại Việt Nam: Đường dây nóng Ngày Mai 096 306 1414 (13:00–20:30, thứ Tư – Chủ nhật).',
     'Bạn nhận email này vì đã để lại địa chỉ khi đặt lịch trên ULISTEN. Email chỉ dùng để nhắc lịch và để giảng viên giám sát liên hệ khi cần.'];
   const text = lines.join('\n\n') + (site ? `\n\n${site}/#/phong-cho` : '');
   const html = `<div style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.6;color:#2e261d;max-width:520px">`

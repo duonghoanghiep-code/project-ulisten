@@ -841,6 +841,7 @@
     callHelp = () => modal(`<p class="eyebrow" style="color:var(--red)">Cần giúp ngay</p><h3 id="modalTitle">Bạn không phải ở một mình với chuyện này.</h3>
       ${abroad() ? '' : '<a class="btn btn-a" href="tel:115" style="width:100%;margin-top:6px;background:var(--end);color:#fff;box-shadow:none">Gọi cấp cứu 115</a>'}
       <p class="sos-num">Số khẩn cấp · <b>${esc(sosLine())}</b></p>
+      ${abroad() ? '' : NGAYMAI}
       <button class="btn btn-g" id="sup" style="width:100%;margin-top:10px">Nối với giảng viên giám sát ca trực</button>
       <div id="supMsg"></div>
       <p style="font-size:13.5px;margin-top:16px">Nếu bạn hoặc ai đó đang gặp nguy hiểm tới tính mạng, hãy gọi 115 hoặc đến cơ sở y tế gần nhất ngay.</p>
@@ -1275,6 +1276,7 @@
     const dd = Math.round((Date.parse(ymd(ms, a.tz)) - Date.parse(ymd(ms, 'Asia/Ho_Chi_Minh'))) / 864e5);
     return t + (dd > 0 ? ' hôm sau' : dd < 0 ? ' hôm trước' : '') + (short ? '' : ' giờ nơi bạn ở');
   }
+  const NGAYMAI = `<div class="empty-note" style="margin-top:10px;text-align:left"><b style="font-weight:400">Cần một người lắng nghe ngay?</b><br>Đường dây nóng Ngày Mai · <a href="tel:0963061414">096 306 1414</a><br><span style="font-size:13px;color:var(--ink-3)">13:00–20:30, thứ Tư – Chủ nhật · miễn phí, tiếng Việt và tiếng Anh</span></div>`;
   function sosLine() { const a = abroad(); return a ? `${a.n}: ${a.sos}` : 'Việt Nam: 115 (cấp cứu) · 113 (công an)'; }
   function shiftWindow(a) { const o = vnMidnight(0) + HOURS.open * 36e5; return `${loc(o, true, a)} – ${loc(o + (HOURS.close - HOURS.open) * 36e5, true, a)}`; }
   function renderAbroad() {
@@ -1313,6 +1315,7 @@
       <p>Nếu bạn hoặc ai đó đang gặp nguy hiểm tới tính mạng, hãy gọi số khẩn cấp hoặc đến cơ sở y tế gần nhất ngay.</p>
       ${a ? '' : '<a class="btn btn-a" href="tel:115" style="width:100%;margin-top:6px;background:var(--end);color:#fff;box-shadow:none">Gọi cấp cứu 115</a>'}
       <p class="sos-num">Số khẩn cấp · <b>${esc(sosLine())}</b></p>
+      ${a ? '' : NGAYMAI}
       ${canAlert ? `<button class="btn btn-g" id="hpAlert" style="width:100%;margin-top:6px">Báo giảng viên giám sát ca trực</button><div id="hpMsg"></div>`
         : `<div class="empty-note" style="margin-top:10px">${inShiftNow() ? 'Bây giờ đang trong ca trực. Bạn có thể nói chuyện ngay với một người lắng nghe – không cần tài khoản.' : 'Ca trực mở 20:00 – 23:00 giờ Việt Nam. Bạn có thể đặt lịch trước, không cần tài khoản.'}</div>`}
       <div class="m-acts"><button class="btn btn-g" data-close>Đóng</button>${canAlert ? '' : '<a class="btn btn-a" href="#/ban-do" data-close>Tìm người lắng nghe</a>'}</div>`, c => {

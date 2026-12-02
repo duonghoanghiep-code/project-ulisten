@@ -44,7 +44,7 @@ Tên file ghi âm đang chờ sẵn: `audio/ha-tinh.mp3`, `audio/tp-hcm.mp3`. Ch
 - **Tìm kiếm hiểu cả tên tỉnh cũ** và tên thành phố ("Quảng Bình" → Quảng Trị, "Đà Lạt" → Lâm Đồng). Gõ không dấu cũng được. Phím `/` để mở ô tìm.
 - **Chọn người lắng nghe:** lưới người × giờ; bộ lọc cùng tỉnh, cùng miền hoặc giọng bất kỳ (kèm số người); chị hoặc anh; chủ đề muốn nói; tối nay hoặc tối mai. Có nút "Ghép nhanh". Khung giờ đã qua tự khoá lại.
 - **Phòng chờ:** đồng hồ đếm ngược, bật thông báo của trình duyệt, kiểm tra micro thật (vạch sóng nhảy theo giọng), đổi giờ hoặc huỷ hẹn.
-- **Cuộc gọi trên web:** chỉ giọng nói, có nút tắt tiếng, âm lượng, kết thúc. Nút **"Mình cần giúp ngay"** nối giám sát viên và hiện số 115.
+- **Cuộc gọi trên web:** chỉ giọng nói, có nút tắt tiếng, âm lượng, kết thúc. Nút **"Mình cần giúp ngay"** nối giám sát viên, hiện số 115 và Đường dây nóng Ngày Mai (096 306 1414).
 - **Sau cuộc gọi:** thang cảm nhận ẩn danh, tuỳ chọn giới thiệu tới chuyên gia đối tác, nút hẹn lần sau.
 - **Góp giọng quê:** thu âm 15 giây ngay trên trình duyệt (bản demo, chỉ phát lại trên máy người dùng).
 - Chạy tốt trên điện thoại; hỗ trợ bàn phím và trình đọc màn hình; tự giảm chuyển động khi người dùng bật "giảm chuyển động" trong hệ điều hành.
