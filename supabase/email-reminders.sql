@@ -14,7 +14,7 @@ create extension if not exists pg_net;
 select cron.schedule('ulisten-email-reminders', '*/5 * * * *', $job$
   select net.http_post(
     url := 'https://vjpcraxdikwpptxhxlfq.supabase.co/functions/v1/send-reminders',
-    headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', '7ae8cb2e0a474d50a249b82b05e762c00b09d1c97c994997aef8987bab27b3b7'),
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', 'ĐỔI-THÀNH-CRON-SECRET'),
     body := '{}'::jsonb,
     timeout_milliseconds := 20000
   );

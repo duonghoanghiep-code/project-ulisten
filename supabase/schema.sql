@@ -170,6 +170,8 @@ create table if not exists public.ratings (
   comment        text check (char_length(comment) <= 1000),
   created_at     timestamptz not null default now()
 );
+-- cảm xúc sinh viên tự chọn trước cuộc gọi (không bắt buộc), để so với sau cuộc gọi
+alter table public.ratings add column if not exists mood_before smallint check (mood_before between -2 and 2);
 
 create table if not exists public.listener_reports (
   booking_id  uuid primary key references public.bookings (id) on delete cascade,

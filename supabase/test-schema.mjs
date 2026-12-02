@@ -101,7 +101,7 @@ assert.ok(upd instanceof Error || upd.length === 0);
 await as(li, `update bookings set status = 'completed' where id = $1`, [b1.id]);
 ok('sinh viên không tự đánh dấu hoàn thành; người lắng nghe thì được');
 
-await as(s1, `insert into ratings (booking_id, student_id, experience, listener_score, mood) values ($1, $2, 5, 4, 1)`, [b1.id, s1]);
+await as(s1, `insert into ratings (booking_id, student_id, experience, listener_score, mood, mood_before) values ($1, $2, 5, 4, 1, -1)`, [b1.id, s1]);
 await fails(as(s2, `insert into ratings (booking_id, student_id, listener_score) values ($1, $2, 1)`, [b1.id, s2]), /row-level security/);
 await fails(as(s1, `insert into ratings (booking_id, student_id, listener_score) values ($1, $2, 1)`, [b1.id, s1]), /duplicate key/);
 assert.equal(Number((await as(null, `select score from listener_scores`))[0].score), 4);

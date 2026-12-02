@@ -40,12 +40,6 @@
   function closeModal() { const m = $('#modal'); if (m.hidden) return; m.hidden = true; document.body.style.overflow = ''; m.dispatchEvent(new Event('closed')); lastFocus && lastFocus.focus && lastFocus.focus(); }
   $('#modal').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal(); });
 
-  /* ---------- chế độ sáng/tối (chọn sẵn trong <head>, ở đây chỉ là nút đổi và ghi nhớ) ---------- */
-  const themeBtn = $('#themeBtn'), htmlEl = document.documentElement;
-  const syncThemeBtn = () => themeBtn.setAttribute('aria-label', htmlEl.dataset.theme === 'light' ? 'Chuyển sang chế độ tối' : 'Chuyển sang chế độ sáng');
-  themeBtn.addEventListener('click', () => { const t = htmlEl.dataset.theme === 'light' ? 'dark' : 'light'; window.ulistenTheme(t); store.set('theme', t); });
-  new MutationObserver(syncThemeBtn).observe(htmlEl, { attributes: true, attributeFilter: ['data-theme'] }); syncThemeBtn();
-
   /* ---------- giờ Việt Nam ----------
      Ca trực tính theo giờ Việt Nam (UTC+7, không đổi giờ mùa hè), kể cả khi máy của sinh viên ở nước ngoài. */
   const VN_OFF = 7 * 36e5;
@@ -57,8 +51,8 @@
     const h = vnd(Date.now()).getUTCHours(), open = h >= HOURS.open && h < HOURS.close, chip = $('#statusChip');
     chip.classList.toggle('closed', !open);
     const a = abroad(), o = vnMidnight(h >= HOURS.close ? 1 : 0) + HOURS.open * 36e5; // ở nước ngoài: kèm giờ mở theo giờ địa phương
-    chip.lastElementChild.textContent = (open ? 'Đang mở · tới 23:00' : (h < HOURS.open ? 'Tối nay mở 20:00 – 23:00' : 'Mở lại 20:00 tối mai')) + (a && !open ? ` · ${loc(o, true, a)} nơi bạn ở` : '');
-    chip.title = open ? 'Đang trong giờ trực · hỏi trợ lý' : 'Ngoài giờ trực · hỏi trợ lý về giờ mở cửa và đặt lịch';
+    // nút ghi 'Trợ lý AI'; giờ trực nằm ở chú thích khi rê chuột
+    chip.title = 'Trợ lý AI · ' + (open ? 'Đang mở · tới 23:00' : (h < HOURS.open ? 'Tối nay mở 20:00 – 23:00' : 'Mở lại 20:00 tối mai')) + (a && !open ? ` · ${loc(o, true, a)} nơi bạn ở` : '');
   }
   updateStatus(); setInterval(updateStatus, 60000);
   addEventListener('scroll', () => $('#top').classList.toggle('solid', scrollY > 30), { passive: true });
@@ -636,6 +630,7 @@
      ========================================================================== */
   let waitTimer, micStream, micRaf;
   function stopMic() { cancelAnimationFrame(micRaf); if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; } }
+  const MOODS = [['Nặng lòng hơn', -2], ['Hơi nặng', -1], ['Như cũ', 0], ['Nhẹ hơn', 1], ['Nhẹ lòng nhiều', 2]];
   function renderWait() {
     const bk = store.get('booking'), root = $('#waitRoot');
     if (!bk) { root.innerHTML = `<div style="grid-column:1/-1;text-align:center"><h1>Bạn chưa có lịch hẹn nào</h1><p class="sub">Chọn quê của bạn để bắt đầu.</p><a class="btn btn-a" href="#/ban-do">Mở bản đồ tiếng quê</a></div>`; return; }
@@ -681,9 +676,12 @@
       modal(`<p class="eyebrow">Trước khi vào cuộc gọi</p><h3 id="modalTitle">Giới hạn bảo mật</h3>
         <ul class="privacy"><li><b>Cuộc gọi không ghi âm</b> và không bật camera.</li><li><b>Mọi điều bạn chia sẻ được giữ kín.</b> Người lắng nghe không hỏi họ tên thật hay số điện thoại của bạn.</li><li>Chỉ khi <b>tính mạng gặp nguy hiểm</b>, giảng viên giám sát mới can thiệp hoặc liên hệ để bảo đảm an toàn cho bạn.</li></ul>
         <label class="check"><input type="checkbox" id="pvOk"><span>Mình đã đọc và hiểu những điều trên.</span></label>
+        <div class="field"><p class="lb" id="mbL">Lúc này bạn thấy thế nào? <span>(không bắt buộc, ẩn danh)</span></p><div class="chips" id="mb" role="radiogroup" aria-labelledby="mbL">${MOODS.map(([t, v]) => `<button type="button" class="chip" role="radio" aria-checked="false" data-v="${v}">${t}</button>`).join('')}</div></div>
         <div class="m-acts"><button class="btn btn-g" data-close>Quay lại</button><button class="btn btn-a" id="pvGo" disabled>Vào cuộc gọi</button></div>`, c => {
+        chipPick($('#mb', c), false);
         $('#pvOk', c).addEventListener('change', e => $('#pvGo', c).disabled = !e.target.checked);
-        $('#pvGo', c).addEventListener('click', () => { closeModal(); stopMic(); nav('#/goi'); });
+        // cảm xúc trước cuộc gọi: gửi kèm đánh giá sau cuộc gọi để so trước và sau
+        $('#pvGo', c).addEventListener('click', () => { const v = picked($('#mb', c))[0]; v != null ? store.set('moodBefore', { bid: bk.id, v: +v }) : store.del('moodBefore'); closeModal(); stopMic(); nav('#/goi'); });
       });
     };
     $('#btnJoin').addEventListener('click', enter); $('#btnDemo')?.addEventListener('click', enter);
@@ -787,7 +785,7 @@
       const rtc = !!(sb && o.bookingId); let quiet = 0, status = '', talker = o.name;
       const beginClock = () => {
         if (C.t0) return; C.t0 = Date.now(); status = '';
-        C.timer = setInterval(() => { const s = Math.floor((Date.now() - C.t0) / 1000); $('#clk').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); if (s === ((o.minutes || 20) - 2) * 60) toast(o.twoMin); }, 500);
+        C.timer = setInterval(() => { const s = Math.floor((Date.now() - C.t0) / 1000); $('#clk').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); if (s === ((o.minutes || 20) - 5) * 60) toast(o.fiveMin); }, 500);
       };
       const f = () => {
         const lv = an && !C.muted ? level(an, buf) : 0; let other = 0;
@@ -834,10 +832,10 @@
     const bk = store.get('booking'); if (!bk) { nav('#/phong-cho'); return; }
     const l = L.find(x => x.id === bk.lid); if (!l) { nav('#/phong-cho'); return; }
     drawCall({ name: l.name, initial: l.name.split(' ').pop()[0], meta: `giọng ${PROV[l.prov].n} · năm ${l.year}`, minutes: bk.minutes, bookingId: bk.id, role: 'student', selfName: bk.nick,
-      twoMin: 'Còn khoảng 2 phút – bạn có thể hẹn lần sau.',
+      fiveMin: 'Còn khoảng 5 phút. Bạn có thể hẹn lần sau ở màn hình tiếp theo.',
       note: `<div class="row">${ICON.shield}<div><b style="font-weight:400">Ca trực có giám sát</b><div style="font-size:13px;color:var(--ink-3)" id="duty">${sb ? 'Đang kiểm tra ca trực…' : 'Giảng viên giám sát đang sẵn sàng'}</div></div></div><hr><p>Bạn có thể dừng bất cứ lúc nào. Không cần giải thích.</p><p>Cuộc gọi chỉ có giọng nói – không bật camera.</p>`,
       endText: `Bạn có thể hẹn lại ${esc(l.name)} bất cứ tối nào.`,
-      onEnd: dur => { callHelp = null; store.set('lastCall', { lid: l.id, prov: bk.prov, dur, bid: bk.id }); store.del('booking'); nav('#/xong'); },
+      onEnd: dur => { callHelp = null; const mb = store.get('moodBefore'); store.set('lastCall', { lid: l.id, prov: bk.prov, dur, bid: bk.id, moodBefore: mb?.bid === bk.id ? mb.v : null }); store.del('moodBefore'); store.del('booking'); nav('#/xong'); },
       help: null });
     // Nút "Mình cần giúp ngay" cố định ở góc màn hình mở hộp này trong lúc gọi
     callHelp = () => modal(`<p class="eyebrow" style="color:var(--red)">Cần giúp ngay</p><h3 id="modalTitle">Bạn không phải ở một mình với chuyện này.</h3>
@@ -861,7 +859,7 @@
   /* ---------- after call ---------- */
   function renderDone() {
     const lc = store.get('lastCall') || {}, l = L.find(x => x.id === lc.lid) || { id: lc.lid, name: 'người lắng nghe', prov: lc.prov };
-    const opts = [['Nặng lòng hơn', -2], ['Hơi nặng', -1], ['Như cũ', 0], ['Nhẹ hơn', 1], ['Nhẹ lòng nhiều', 2]];
+    const opts = MOODS;
     const stars = (id, label) => `<div class="rate"><p class="lb" id="${id}L">${label}</p><div class="chips" id="${id}" role="radiogroup" aria-labelledby="${id}L">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="chip" role="radio" aria-checked="false" data-v="${n}" aria-label="${n} trên 5">${'★'.repeat(n)}</button>`).join('')}</div></div>`;
     const canSave = !!(sb && me && lc.bid);
     const uc = window.UCARE;
@@ -883,7 +881,9 @@
       if (row.experience == null && row.listener_score == null && row.mood == null && !row.wants_referral && !row.comment) { $('#rMsg', root).textContent = 'Chọn ít nhất một câu trả lời nhé.'; return; }
       const btn = e.currentTarget; btn.disabled = true;
       if (canSave) {
-        const { error } = await sb.from('ratings').insert({ booking_id: lc.bid, student_id: me.user.id, ...row });
+        let { error } = await sb.from('ratings').insert({ booking_id: lc.bid, student_id: me.user.id, ...row, ...(lc.moodBefore != null ? { mood_before: lc.moodBefore } : {}) });
+        // cơ sở dữ liệu chưa có cột mood_before (chưa chạy lại schema.sql): vẫn lưu phần còn lại
+        if (error?.code === 'PGRST204' && lc.moodBefore != null) ({ error } = await sb.from('ratings').insert({ booking_id: lc.bid, student_id: me.user.id, ...row }));
         if (error && error.code !== '23505') { console.error(error); btn.disabled = false; $('#rMsg', root).textContent = 'Chưa gửi được. Kiểm tra mạng rồi thử lại.'; return; }
         if (error) { $('#rMsg', root).textContent = 'Bạn đã đánh giá cuộc gọi này rồi. Cảm ơn bạn!'; btn.remove(); return; }
       }
@@ -992,7 +992,7 @@
           const dur = C.t0 ? Math.floor((Date.now() - C.t0) / 1000) : 0;
           if (C.bye) await Promise.race([C.bye(), new Promise(r => setTimeout(r, 1500))]).catch(() => {});
           endCallMedia(); closeModal(); pendingReport = { id: b.id, b, dur, alerted: true }; nav('#/truc'); })),
-      twoMin: 'Còn khoảng 2 phút – hãy nhẹ nhàng khép lại cuộc trò chuyện.',
+      fiveMin: 'Còn khoảng 5 phút – hãy nhẹ nhàng báo bạn ấy và khép lại cuộc trò chuyện.',
       note: `<div class="row">${ICON.shield}<div><b style="font-weight:400">Bạn không xử lý một mình</b><div style="font-size:13px;color:var(--ink-3)">Thấy dấu hiệu đáng lo, bấm Cảnh báo an toàn</div></div></div><hr><p>Lắng nghe, không phán xét, không vội khuyên.</p><p>Không hẹn liên lạc riêng ngoài nền tảng.</p>`,
       endText: 'Sau khi kết thúc, bạn điền báo cáo ngắn về cuộc gọi.',
       onEnd: (dur, quick) => { pendingReport = { id: b.id, b, dur, alerted, quick }; nav('#/truc'); },
@@ -1168,7 +1168,7 @@
     if (error || !b || !['booked', 'in_call'].includes(b.status)) { toast('Cuộc gọi này đã kết thúc hoặc không mở được.'); nav('#/giam-sat'); return; }
     const lname = L.find(x => x.id === b.listener_id)?.name || 'người lắng nghe';
     drawCall({ name: b.nickname, initial: b.nickname[0], meta: `Call ID ${b.call_code} · cùng ${lname}`, minutes: b.minutes, bookingId: b.id, role: 'supervisor', selfName: 'Giảng viên giám sát',
-      twoMin: 'Cuộc hẹn sắp hết giờ – bạn có thể tiếp tục nếu cần.',
+      fiveMin: 'Cuộc hẹn còn khoảng 5 phút – bạn có thể tiếp tục nếu cần.',
       note: `<div class="row">${ICON.shield}<div><b style="font-weight:400">Bạn đang giám sát</b><div style="font-size:13px;color:var(--ink-3)">Hai bên được báo khi bạn vào</div></div></div><hr><p>Đánh giá mức nguy cơ. Nguy hiểm tức thời: hướng dẫn gọi 115.</p><p>"Tiếp quản" mời người lắng nghe rời đi, bạn ở lại với sinh viên.</p>`,
       endText: 'Bạn rời cuộc gọi; sinh viên và người lắng nghe vẫn tiếp tục.',
       onEnd: () => nav('#/giam-sat'),
@@ -1411,17 +1411,24 @@
     for (let i = 0; i < SLOTS.length; i++) { const t = +slotAt(0, i); if (t > now && t - now <= 30 * 60000) for (const l of list) if (slotsOf(l, 0)[i] === 'f') return { l, i, day: 0 }; }
     return null;
   }
-  let queueTimer = null;
+  let queueTimer = null, queueSince = 0, queueSeen = null;
   function renderQueue(params) {
     const root = $('#queueRoot'), now = Date.now(), k = PROV[params.p] ? params.p : L[0]?.prov;
     const cur = SLOTS.findIndex((_, i) => { const t = +slotAt(0, i); return t <= now && now < t + 30 * 60000; });
     const busy = cur < 0 ? 0 : L.filter(l => slotsOf(l, 0)[cur] === 'b').length;
     const soon = freeSoon(L), next = earliest(L, 0), waitMin = next ? Math.max(1, Math.round((+slotAt(0, next.i) - now) / 60000)) : null;
+    // có người vừa rảnh: báo ngay, kể cả khi bạn đang trò chuyện với trợ lý (thông báo nổi trên hộp chat)
+    const sk = soon ? soon.l.id + '|' + soon.i : null;
+    if (sk && queueSeen !== null && sk !== queueSeen) { const msg = `${soon.l.name} rảnh lúc ${SLOTS[soon.i]} – giữ chỗ ngay trong Không gian chờ.`; toast(msg); try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('ULISTEN', { body: msg, icon: 'favicon.svg' }); } catch (e) {} }
+    queueSeen = sk || '';
+    // chờ quá 15 phút (dự kiến hoặc đã chờ): gợi ý hẹn giờ khác
+    const long = !soon && ((waitMin != null && waitMin > 15) || waitMin == null || now - queueSince > 15 * 60000);
     root.innerHTML = `<p class="eyebrow">Không gian chờ · ${inShiftNow() ? 'đang trong ca trực' : 'ngoài giờ trực'}</p>
       <h1>${soon ? 'Có người lắng nghe sắp rảnh rồi.' : 'Mọi người lắng nghe đang bận một chút.'}</h1>
       <p class="sub">Bạn cứ ở lại trang này. Trang tự kiểm tra lại mỗi 30 giây và báo ngay khi có người rảnh.</p>
       <div class="q-stats"><div class="card"><b>#${busy + 1}</b><span>Số thứ tự của bạn (ước tính)</span></div><div class="card"><b>${waitMin == null ? 'Chưa rõ' : waitMin < 60 ? '~' + waitMin + ' phút' : '~' + Math.floor(waitMin / 60) + ' giờ' + (waitMin % 60 ? ' ' + (waitMin % 60) + ' phút' : '')}</b><span>Thời gian chờ dự kiến${next ? ` · tới ${SLOTS[next.i]}${loc(+slotAt(0, next.i)) ? ' (' + loc(+slotAt(0, next.i)) + ')' : ''}` : ''}</span></div></div>
       ${soon ? `<div class="quick" style="margin-top:18px">${ICON.bolt}<div class="grow"><b>${esc(soon.l.name)} rảnh lúc ${SLOTS[soon.i]}</b><small>Quê ${esc(PROV[soon.l.prov].n)} · giữ chỗ ngay để không lỡ</small></div><a class="btn btn-a btn-s" href="#/hen/${soon.l.prov}?l=${soon.l.id}&s=${soon.i}&d=0">Giữ chỗ</a></div>` : ''}
+      ${long ? `<div class="empty-note q-long"><b>Thời gian chờ có thể hơn 15 phút.</b> Để không phải chờ lâu, bạn có thể hẹn một khung giờ khác – vẫn được nói chuyện với người lắng nghe cùng quê.</div>` : ''}
       <div class="q-acts"><button class="btn btn-g" id="qAi">Trò chuyện tạm với Trợ lý AI</button><a class="btn btn-g" href="${k ? `#/hen/${k}?step=2` : '#/ban-do'}">Hẹn giờ khác</a></div>
       <p class="sub" style="margin-top:18px">Nếu bạn đang gặp nguy hiểm, đừng chờ: bấm “Mình cần giúp ngay” hoặc gọi ${esc(sosLine())}.</p>`;
     $('#qAi').addEventListener('click', () => openAssistant('queue'));
@@ -1499,7 +1506,7 @@
       if (r.view === 'sup') { renderSup(); clearInterval(supTimer); supTimer = setInterval(() => renderSup(false), 10000); document.title = 'Giám sát ca trực – ULISTEN'; }
       if (r.view === 'listen') { renderPortal(); clearInterval(portalTimer); portalTimer = setInterval(() => renderPortal(false), 30000); document.title = 'Lịch trực – ULISTEN'; }
       if (r.view === 'done') { renderDone(); document.title = 'Cảm ơn bạn – ULISTEN'; }
-      if (r.view === 'queue') { renderQueue(r.params); clearInterval(queueTimer); queueTimer = setInterval(async () => { if (sb) await loadLive().catch(() => {}); if (route().view === 'queue') renderQueue(route().params); }, 30000); document.title = 'Hàng chờ – ULISTEN'; }
+      if (r.view === 'queue') { if (prevView !== 'queue') { queueSince = Date.now(); queueSeen = null; } renderQueue(r.params); clearInterval(queueTimer); queueTimer = setInterval(async () => { if (sb) await loadLive().catch(() => {}); if (route().view === 'queue') renderQueue(route().params); }, 30000); document.title = 'Hàng chờ – ULISTEN'; }
     }
     renderCta();
     $('#top').classList.toggle('solid', r.view !== 'home' || scrollY > 30);
