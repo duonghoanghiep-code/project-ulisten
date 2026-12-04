@@ -45,14 +45,23 @@
   const VN_OFF = 7 * 36e5;
   const vnd = ms => new Date(ms + VN_OFF); // đọc bằng getUTC*() ra giờ Việt Nam
   const vnMidnight = (day = 0) => { const n = vnd(Date.now()); return Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + day) - VN_OFF; };
+  // Giờ trực: HOURS tính bằng phút từ 00:00 giờ Việt Nam; admin đổi trong trang Quản trị (bảng shift_hours)
+  const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  const nowMin = () => { const d = vnd(Date.now()); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+  const inShiftNow = () => nowMin() >= HOURS.open && nowMin() < HOURS.close;
+  const shiftText = () => hhmm(HOURS.open) + ' – ' + hhmm(HOURS.close);
+  function applyHours(open, close) {
+    HOURS.open = open; HOURS.close = close;
+    SLOTS.splice(0, SLOTS.length, ...Array.from({ length: (close - open) / 30 }, (_, i) => hhmm(open + i * 30)));
+  }
 
   /* ---------- status (open tonight?) ---------- */
   function updateStatus() {
-    const h = vnd(Date.now()).getUTCHours(), open = h >= HOURS.open && h < HOURS.close, chip = $('#statusChip');
+    const m = nowMin(), open = inShiftNow(), chip = $('#statusChip');
     chip.classList.toggle('closed', !open);
-    const a = abroad(), o = vnMidnight(h >= HOURS.close ? 1 : 0) + HOURS.open * 36e5; // ở nước ngoài: kèm giờ mở theo giờ địa phương
+    const a = abroad(), o = vnMidnight(m >= HOURS.close ? 1 : 0) + HOURS.open * 6e4; // ở nước ngoài: kèm giờ mở theo giờ địa phương
     // nút ghi 'Trợ lý AI'; giờ trực nằm ở chú thích khi rê chuột
-    chip.title = 'Trợ lý AI · ' + (open ? 'Đang mở · tới 23:00' : (h < HOURS.open ? 'Tối nay mở 20:00 – 23:00' : 'Mở lại 20:00 tối mai')) + (a && !open ? ` · ${loc(o, true, a)} nơi bạn ở` : '');
+    chip.title = 'Trợ lý AI · ' + (open ? 'Đang mở · tới ' + hhmm(HOURS.close) : (m < HOURS.open ? 'Hôm nay mở ' + shiftText() : 'Mở lại ' + hhmm(HOURS.open) + ' ngày mai')) + (a && !open ? ` · ${loc(o, true, a)} nơi bạn ở` : '');
   }
   updateStatus(); setInterval(updateStatus, 60000);
   addEventListener('scroll', () => $('#top').classList.toggle('solid', scrollY > 30), { passive: true });
@@ -285,11 +294,13 @@
   // Tải người lắng nghe, khung giờ 7 ngày tới, giờ đã kín và điểm đánh giá, rồi vẽ lại bản đồ
   async function loadLive() {
     const from = new Date(vnMidnight(0)), to = new Date(+from + DAYS * 864e5), range = q => q.gte('starts_at', from.toISOString()).lt('starts_at', to.toISOString());
-    const [ls, av, busy, sc] = await Promise.all([
+    const [ls, av, busy, sc, hr] = await Promise.all([
       sb.from('listeners').select('*').eq('active', true),
       range(sb.from('availability').select('listener_id, starts_at')),
       range(sb.from('busy_slots').select('listener_id, starts_at')),
-      sb.from('listener_scores').select('listener_id, score, votes')]);
+      sb.from('listener_scores').select('listener_id, score, votes'),
+      sb.from('shift_hours').select('open_min, close_min').maybeSingle()]);
+    if (hr.data) { applyHours(hr.data.open_min, hr.data.close_min); updateStatus(); } // chưa chạy lại schema.sql: giữ giờ mặc định
     const err = [ls, av, busy, sc].find(r => r.error);
     if (err) { toast('Chưa tải được lịch người lắng nghe. Kiểm tra mạng rồi tải lại trang.'); console.error(err.error); }
     const key = r => r.listener_id + '|' + new Date(r.starts_at).getTime(), scores = {};
@@ -958,7 +969,7 @@
       ${upcoming.length ? `<div class="lst">${upcoming.map(b => callRow(b, canStart(b) ? (duty === 'on' ? `<a class="btn btn-a btn-s" href="#/truc/goi/${b.id}">Gọi ngay</a>` : '<span class="chip">Chờ giảng viên vào ca</span>') : `<span class="chip">Mở lúc ${hm(+new Date(b.starts_at) - 10 * 60000)}</span>`)).join('')}</div>` : `<div class="empty-note">Chưa có ca gọi nào. Mở thêm khung giờ bên dưới để sinh viên đặt hẹn.</div>`}
       <form class="row2" id="lpCode"><input id="lpCodeIn" placeholder="UL-XXXXXXXX" maxlength="12" autocomplete="off" aria-label="Nhập Call ID"><button class="btn btn-g btn-s">Gọi theo Call ID</button><span id="lpCodeMsg" role="alert" style="font-size:13.5px;color:var(--ink-3)"></span></form>
       <h2>Khung giờ nhận cuộc gọi</h2><p class="sub">Bấm để mở hoặc đóng một khung giờ. Giờ đã có người đặt không đóng được. Đang mở ${[...open].filter(t => t > now && !bookedAt.has(t)).length} khung giờ trống.</p>
-      <div class="grid" role="grid" aria-label="Khung giờ nhận cuộc gọi 7 tối tới"><div class="gr head" role="row"><div class="gh" role="columnheader">Ngày</div>${SLOTS.map(s => `<div class="gh" role="columnheader">${s}</div>`).join('')}</div>
+      <div class="grid" role="grid" aria-label="Khung giờ nhận cuộc gọi 7 ngày tới" style="--n:${SLOTS.length}"><div class="gr head" role="row"><div class="gh" role="columnheader">Ngày</div>${SLOTS.map(s => `<div class="gh" role="columnheader">${s}</div>`).join('')}</div>
       ${Array.from({ length: DAYS }, (_, d) => `<div class="gr" role="row"><div class="who" role="rowheader"><div class="nm">${cap(dayName(d))}</div></div>${SLOTS.map((s, i) => { const t = slotAt(d, i).getTime();
         if (bookedAt.has(t)) return `<div class="cell b" role="gridcell" aria-label="${s} đã có người đặt"><span class="slot-m">${s}&nbsp;</span>kín</div>`;
         if (t <= now) return `<div class="cell o past" role="gridcell">đã qua</div>`;
@@ -1188,15 +1199,18 @@
   let adminTimer = null, adminSig = null, seenReq = null;
   const GENDER = { f: 'Nữ', m: 'Nam' }, STATUS = { active: 'đang dùng', pending: 'chờ duyệt', rejected: 'bị từ chối' };
 
+  const hourOpts = (from, to, sel) => Array.from({ length: (to - from) / 30 + 1 }, (_, i) => from + i * 30).map(m => `<option value="${m}"${m === sel ? ' selected' : ''}>${hhmm(m)}</option>`).join('');
   async function renderAdmin(force = true) {
     const root = $('#adminRoot');
     if (!sb) { root.innerHTML = `<h1>Quản trị</h1><p class="sub">Cần kết nối Supabase (xem supabase/SETUP-SUPABASE.md).</p>`; return; }
     await liveReady;
     if (!staff()) { if (force) { root.innerHTML = `<h1>Quản trị</h1><p class="sub">Đăng nhập bằng tài khoản admin.</p><div class="row2"><button class="btn btn-a" id="adIn">Đăng nhập</button></div>`; $('#adIn').addEventListener('click', () => openAuth('in')); } return; }
     if (me.profile?.role !== 'admin') { root.innerHTML = `<h1>Quản trị</h1><p class="sub">Trang này chỉ dành cho admin. Tài khoản của bạn là ${esc(ROLE[me.profile?.role] || 'sinh viên')}.</p>`; return; }
-    const [rq, us] = await Promise.all([
+    const [rq, us, hr] = await Promise.all([
       sb.from('role_requests').select('id, user_id, email, requested_role, details, status, reason, created_at, decided_at').order('created_at', { ascending: false }).limit(100),
-      sb.rpc('admin_users')]);
+      sb.rpc('admin_users'),
+      sb.from('shift_hours').select('open_min, close_min').maybeSingle()]);
+    if (hr.data) applyHours(hr.data.open_min, hr.data.close_min); // luôn hiện giờ đang lưu trong cơ sở dữ liệu
     if (route().view !== 'admin') return;
     const err = [rq, us].find(r => r.error);
     if (err) { console.error(err.error); if (force) root.innerHTML = `<h1>Quản trị</h1><p class="sub">Chưa tải được dữ liệu. Kiểm tra mạng rồi tải lại trang.</p>`; return; }
@@ -1204,7 +1218,7 @@
     const nick = Object.fromEntries(us.data.map(u => [u.id, u.nickname]));
     if (seenReq) { const fresh = pending.filter(r => !seenReq.has(r.id)); if (fresh.length) toast(`Yêu cầu mới: ${fresh[0].email} xin làm ${ROLE[fresh[0].requested_role].toLowerCase()}`); }
     seenReq = new Set(pending.map(r => r.id));
-    const sig = JSON.stringify([rq.data.map(r => r.id + r.status), us.data.map(u => u.id + u.role + u.status)]);
+    const sig = JSON.stringify([rq.data.map(r => r.id + r.status), us.data.map(u => u.id + u.role + u.status), HOURS]);
     if (!force && sig === adminSig) return; adminSig = sig;
     const kv = pairs => `<dl class="kv">${pairs.filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
     const details = r => { const d = r.details || {}; return r.requested_role === 'listener'
@@ -1216,12 +1230,25 @@
         ${r.status === 'pending' ? `<div class="row2"><button class="btn btn-a btn-s" data-approve="${r.id}">Duyệt</button><button class="btn btn-g btn-s" data-reject="${r.id}">Từ chối</button></div>` : ''}</div>`;
     root.innerHTML = `<p class="eyebrow">Quản trị viên</p><h1>Quản trị</h1><div class="row2"><a class="btn btn-g btn-s" href="#/giam-sat">Mở trang Giám sát (vào ca, cảnh báo an toàn)</a></div>
       <p class="sub">Duyệt người lắng nghe và giảng viên giám sát mới, đổi vai trò tài khoản. Trang tự tải lại mỗi 30 giây.</p>
+      <h2>Giờ trực</h2>
+      <div class="card" style="padding:18px"><p class="sub" style="margin:0 0 12px">Áp dụng cho mọi ngày, giờ Việt Nam, chia thành các khung 30 phút. Đổi giờ thì người lắng nghe phải mở lại lịch cho các khung mới; lịch hẹn đã đặt vẫn giữ nguyên. Người đang mở trang thấy giờ mới sau khi tải lại.</p>
+        <div class="row2" style="margin:0;align-items:center"><label>Mở <select id="adOpen">${hourOpts(0, 1410, HOURS.open)}</select></label><label>Đóng <select id="adClose">${hourOpts(30, 1440, HOURS.close)}</select></label><button class="btn btn-a btn-s" id="adHours">Lưu giờ trực</button></div><div id="adHoursMsg" class="sub" style="margin:8px 0 0"></div></div>
       <h2>Yêu cầu chờ duyệt${pending.length ? ` (${pending.length})` : ''}</h2>
       ${pending.length ? pending.map(reqCard).join('') : '<div class="empty-note">Không có yêu cầu nào đang chờ.</div>'}
       <h2>Tài khoản (${us.data.length})</h2>
       <div class="lst">${us.data.map(u => `<div class="li"><span class="av ${avCls(u.id)}">${esc((u.nickname || u.email || '?')[0])}</span><div class="grow"><div class="nm">${esc(u.nickname || '—')} · ${esc(u.email)}</div><div class="mt">${esc(ROLE[u.role] || u.role)} · ${STATUS[u.status] || u.status} · tạo ${at(+new Date(u.created_at))}${u.last_sign_in_at ? ' · đăng nhập ' + at(+new Date(u.last_sign_in_at)) : ''}</div></div>
         ${/@ulisten\.invalid$/.test(u.email) ? '<span class="chip" title="Người lắng nghe mẫu tạo bằng seed-demo.sql, không đăng nhập được. Đổi vai trò sẽ ẩn hồ sơ và xoá khung giờ của họ.">Tài khoản mẫu</span>' : ''}${u.id === me.user.id ? '<span class="chip">Bạn</span>' : `<select class="ad-role" data-user="${u.id}" aria-label="Vai trò của ${esc(u.nickname || u.email)}">${Object.entries(ROLE).map(([k, v]) => `<option value="${k}"${k === u.role ? ' selected' : ''}>${v}</option>`).join('')}</select><button class="btn btn-g btn-s ad-del" data-del="${u.id}" aria-label="Xoá tài khoản ${esc(u.nickname || u.email)}">Xoá</button>`}</div>`).join('')}</div>
       ${done.length ? `<h2>Đã xử lý gần đây</h2>${done.map(reqCard).join('')}` : ''}`;
+    $('#adHours').addEventListener('click', async e => {
+      const open = +$('#adOpen').value, close = +$('#adClose').value, msg = $('#adHoursMsg');
+      if (open >= close) { msg.textContent = 'Giờ mở phải trước giờ đóng.'; return; }
+      e.currentTarget.disabled = true;
+      const { data, error } = await sb.from('shift_hours').update({ open_min: open, close_min: close }).eq('id', true).select('open_min, close_min');
+      e.currentTarget.disabled = false;
+      if (error || !data?.length) { console.error(error); msg.textContent = error?.code === '42P01' || error?.code === 'PGRST205' ? 'Chưa có bảng giờ trực: chạy lại schema.sql trong Supabase.' : 'Chưa lưu được. Thử lại nhé.'; return; }
+      applyHours(data[0].open_min, data[0].close_min); updateStatus(); renderAdmin();
+      toast(`Đã đổi giờ trực thành ${shiftText()}. Nhắc người lắng nghe mở lịch cho các khung mới.`);
+    });
     root.querySelectorAll('[data-approve]').forEach(b => b.addEventListener('click', async () => {
       const r = pending.find(x => x.id == b.dataset.approve); b.disabled = true;
       const { error } = await sb.rpc('decide_request', { req_id: r.id, approve: true });
@@ -1284,17 +1311,17 @@
   }
   const NGAYMAI = `<div class="empty-note" style="margin-top:10px;text-align:left"><b style="font-weight:400">Cần một người lắng nghe ngay?</b><br>Đường dây nóng Ngày Mai · <a href="tel:0963061414">096 306 1414</a><br><span style="font-size:13px;color:var(--ink-3)">13:00–20:30, thứ Tư – Chủ nhật · miễn phí, tiếng Việt và tiếng Anh</span></div>`;
   function sosLine() { const a = abroad(); return a ? `${a.n}: ${a.sos}` : 'Việt Nam: 115 (cấp cứu) · 113 (công an)'; }
-  function shiftWindow(a) { const o = vnMidnight(0) + HOURS.open * 36e5; return `${loc(o, true, a)} – ${loc(o + (HOURS.close - HOURS.open) * 36e5, true, a)}`; }
+  function shiftWindow(a) { const o = vnMidnight(0) + HOURS.open * 6e4; return `${loc(o, true, a)} – ${loc(o + (HOURS.close - HOURS.open) * 6e4, true, a)}`; }
   function renderAbroad() {
     const a = abroad(), info = $('#abroadInfo'), btn = $('#abroadBtn');
     btn.classList.toggle('on', !!a); btn.lastChild.textContent = a ? 'Đang ở ' + a.n : 'Mình đang ở nước ngoài';
     info.hidden = !a;
-    if (a) info.innerHTML = `Ca trực 20:00 – 23:00 giờ Việt Nam là <b>${shiftWindow(a)}</b> giờ ${esc(a.n)}. Số khẩn cấp ở đó: <b>${esc(a.sos)}</b>. <button type="button" class="lnk" id="abroadChange">Đổi</button>`;
+    if (a) info.innerHTML = `Ca trực ${shiftText()} giờ Việt Nam là <b>${shiftWindow(a)}</b> giờ ${esc(a.n)}. Số khẩn cấp ở đó: <b>${esc(a.sos)}</b>. <button type="button" class="lnk" id="abroadChange">Đổi</button>`;
     updateStatus();
   }
   function openAbroad() {
     const cur = store.get('abroad') || '';
-    modal(`<p class="eyebrow">Du học, làm việc ở nước ngoài</p><h3 id="modalTitle">Bạn đang ở nước nào?</h3><p>ULISTEN trực 20:00 – 23:00 giờ Việt Nam. Chọn nước để xem giờ trực và giờ hẹn theo giờ nơi bạn ở, kèm số khẩn cấp bản địa.</p>
+    modal(`<p class="eyebrow">Du học, làm việc ở nước ngoài</p><h3 id="modalTitle">Bạn đang ở nước nào?</h3><p>ULISTEN trực ${shiftText()} giờ Việt Nam. Chọn nước để xem giờ trực và giờ hẹn theo giờ nơi bạn ở, kèm số khẩn cấp bản địa.</p>
       <div class="field"><label for="abSel">Quốc gia</label><select id="abSel"><option value="">Mình đang ở Việt Nam</option>${ABROAD.map(a => `<option value="${a.c}"${a.c === cur ? ' selected' : ''}>${esc(a.n)}</option>`).join('')}</select></div>
       <p id="abPrev" style="font-size:14px;min-height:1.6em"></p>
       <div class="m-acts"><button class="btn btn-g" data-close>Huỷ</button><button class="btn btn-a" id="abGo">Lưu</button></div>`, c => {
@@ -1313,7 +1340,6 @@
 
   // ---------- "Mình cần giúp ngay" ----------
   let callHelp = null; // trong cuộc gọi: hộp nối giảng viên giám sát của chính cuộc gọi đó
-  const inShiftNow = () => { const h = vnd(Date.now()).getUTCHours(); return h >= HOURS.open && h < HOURS.close; };
   function openHelp() {
     if (callHelp) { callHelp(); return; }
     const bk = store.get('booking'), canAlert = !!(sb && me && bk?.id), a = abroad();
@@ -1323,7 +1349,7 @@
       <p class="sos-num">Số khẩn cấp · <b>${esc(sosLine())}</b></p>
       ${a ? '' : NGAYMAI}
       ${canAlert ? `<button class="btn btn-g" id="hpAlert" style="width:100%;margin-top:6px">Báo giảng viên giám sát ca trực</button><div id="hpMsg"></div>`
-        : `<div class="empty-note" style="margin-top:10px">${inShiftNow() ? 'Bây giờ đang trong ca trực. Bạn có thể nói chuyện ngay với một người lắng nghe – không cần tài khoản.' : 'Ca trực mở 20:00 – 23:00 giờ Việt Nam. Bạn có thể đặt lịch trước, không cần tài khoản.'}</div>`}
+        : `<div class="empty-note" style="margin-top:10px">${inShiftNow() ? 'Bây giờ đang trong ca trực. Bạn có thể nói chuyện ngay với một người lắng nghe – không cần tài khoản.' : `Ca trực mở ${shiftText()} giờ Việt Nam. Bạn có thể đặt lịch trước, không cần tài khoản.`}</div>`}
       <div class="m-acts"><button class="btn btn-g" data-close>Đóng</button>${canAlert ? '' : '<a class="btn btn-a" href="#/ban-do" data-close>Tìm người lắng nghe</a>'}</div>`, c => {
       $('#hpAlert', c)?.addEventListener('click', async e => {
         const btn = e.currentTarget; btn.disabled = true;
@@ -1375,7 +1401,7 @@
       const box = $('#chat', c), history = [];
       const say = (html, who = 'bot') => { const p = document.createElement('div'); p.className = 'msg ' + who; p.innerHTML = html; box.appendChild(p); box.scrollTop = box.scrollHeight; history.push({ role: who === 'me' ? 'user' : 'model', text: p.textContent }); return p; };
       const quick = list => $('#chatQuick', c).innerHTML = list.map(([k, t]) => `<button type="button" class="chip" data-k="${k}">${t}</button>`).join('');
-      const hours = () => `ULISTEN trực mỗi tối <b>20:00 – 23:00 giờ Việt Nam</b>${abroad() ? ` (<b>${shiftWindow()}</b> giờ nơi bạn ở)` : ''}. Bạn đặt lịch trước tối đa 7 tối, mỗi cuộc gọi 15, 20 hoặc 30 phút, không cần tài khoản.`;
+      const hours = () => `ULISTEN trực mỗi ngày <b>${shiftText()} giờ Việt Nam</b>${abroad() ? ` (<b>${shiftWindow()}</b> giờ nơi bạn ở)` : ''}. Bạn đặt lịch trước tối đa 7 tối, mỗi cuộc gọi 15, 20 hoặc 30 phút, không cần tài khoản.`;
       const book = () => { const e = earliestAny(L); if (!e) return 'Hiện chưa có khung giờ trống nào trong 7 tối tới. Bạn quay lại sau nhé.'; const t = +slotAt(e.day, e.i), lt = loc(t);
         return `Ca gần nhất còn trống: <b>${esc(e.l.name)}</b> (quê ${esc(PROV[e.l.prov].n)}) lúc <b>${SLOTS[e.i]} ${dayName(e.day)}</b>${lt ? ' · ' + lt : ''}.<br><a class="btn btn-a btn-s" href="#/hen/${e.l.prov}?l=${e.l.id}&s=${e.i}&d=${e.day}" data-close style="margin-top:8px">Đặt giờ này</a>`; };
       const help = () => `Nếu bạn đang gặp nguy hiểm tới tính mạng, hãy gọi ngay <b>${esc(sosLine())}</b>. Bạn cũng có thể bấm nút đỏ “Mình cần giúp ngay” ở góc màn hình.`;
@@ -1388,7 +1414,7 @@
       const CRISIS = /tu tu|tu sat|tu hai|khong muon song|muon chet|chet di|cat tay|nhay lau|nguy hiem/;
       const intent = t => { const n = norm(t); return CRISIS.test(n) ? 'help' : /gio|mo cua|khi nao|luc nao/.test(n) ? 'hours' : /dat|hen|lich|trong/.test(n) ? 'book' : q && /tho|binh tinh|lo|hoang|so/.test(n) ? 'breathe' : 'other'; };
       if (q) { say('Trong lúc chờ người lắng nghe, mình ở đây với bạn. Mình là trợ lý tự động nên không thay được người lắng nghe, nhưng có thể giúp bạn thở chậm lại, xem giờ trống, hoặc chỉ cách nhờ giúp ngay.'); quick([['breathe', 'Thở chậm cùng mình'], ['book', 'Giờ trống gần nhất'], ['help', 'Mình cần giúp ngay']]); }
-      else if (!inShift) { say('Chào bạn, mình là trợ lý tự động của ULISTEN. Bây giờ là ngoài giờ trực (20:00 – 23:00 giờ Việt Nam), nên mình chỉ giúp bạn xem giờ mở cửa và đặt lịch vào ca gần nhất – mình không trò chuyện tâm sự.'); quick([['hours', 'Giờ mở cửa'], ['book', 'Đặt lịch ca gần nhất'], ['help', 'Mình cần giúp ngay']]); }
+      else if (!inShift) { say(`Chào bạn, mình là trợ lý tự động của ULISTEN. Bây giờ là ngoài giờ trực (${shiftText()} giờ Việt Nam), nên mình chỉ giúp bạn xem giờ mở cửa và đặt lịch vào ca gần nhất – mình không trò chuyện tâm sự.`); quick([['hours', 'Giờ mở cửa'], ['book', 'Đặt lịch ca gần nhất'], ['help', 'Mình cần giúp ngay']]); }
       else { say('Bây giờ đang trong giờ trực, bạn có thể nói chuyện với một người lắng nghe thật. Mình giúp bạn xem giờ trống và đặt lịch.'); quick([['book', 'Giờ trống gần nhất'], ['hours', 'Giờ mở cửa'], ['help', 'Mình cần giúp ngay']]); }
       $('#chatQuick', c).addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; say(esc(b.textContent), 'me'); say(ANSWER[b.dataset.k]()); });
       // ca trống gần nhất, gửi kèm để AI gợi ý đúng giờ (chỉ để trả lời, máy chủ không lưu)
@@ -1401,7 +1427,7 @@
         const wait = say('<span class="typing" aria-label="Trợ lý đang soạn">…</span>'); history.pop(); send.disabled = true;
         let reply = null;
         try {
-          const { data, error } = await sb.functions.invoke('assistant', { body: { mode: q ? 'queue' : inShift ? 'inshift' : 'intake', history: history.slice(-12), context: { next: nextText(), sos: sosLine() } } });
+          const { data, error } = await sb.functions.invoke('assistant', { body: { mode: q ? 'queue' : inShift ? 'inshift' : 'intake', history: history.slice(-12), context: { next: nextText(), sos: sosLine(), hours: shiftText() } } });
           if (error) { const st = error.context?.status; if (!st || st === 404 || st === 503) aiOff = true; throw error; } // chưa deploy hoặc chưa cấu hình: thôi gọi tới khi tải lại trang
           reply = data?.reply;
         } catch (err) { console.warn('assistant', err); }

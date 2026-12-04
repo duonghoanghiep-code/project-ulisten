@@ -271,6 +271,18 @@ await fails(as(s1, `insert into bookings (student_id, listener_id, nickname, sta
 await as(ad, `select admin_set_role($1, 'listener')`, [ln]);
 ok('gỡ quyền người lắng nghe: xoá giờ sắp tới, họ không tự bật lại hồ sơ hay mở giờ, không ai đặt được với hồ sơ đã ẩn');
 
+// ---------- giờ trực do admin chỉnh ----------
+assert.deepEqual(await as(null, `select open_min, close_min from shift_hours`), [{ open_min: 1200, close_min: 1380 }]);
+assert.equal((await as(s1, `update shift_hours set open_min = 600 returning id`)).length, 0);
+assert.equal((await as(sup, `update shift_hours set open_min = 600 returning id`)).length, 0);
+await fails(as(ad, `update shift_hours set open_min = 1400`), /check/);
+await fails(as(ad, `update shift_hours set open_min = 615`), /check/);
+await fails(as(ad, `insert into shift_hours (id) values (false)`), /permission denied/);
+assert.equal((await as(ad, `update shift_hours set open_min = 840, close_min = 1020 returning id`)).length, 1);
+assert.deepEqual(await as(null, `select open_min, close_min from shift_hours`), [{ open_min: 840, close_min: 1020 }]);
+await db.query(`update shift_hours set open_min = 1200, close_min = 1380`);
+ok('giờ trực: ai cũng đọc được, chỉ admin sửa, giờ mở phải trước giờ đóng và theo bước 30 phút');
+
 // ---------- admin xoá tài khoản ----------
 const count = async (sql, p = []) => (await db.query(`select count(*)::int c from ${sql}`, p)).rows[0].c;
 await fails(as(sup, `select admin_delete_user($1)`, [s2]), /Chỉ admin/);
