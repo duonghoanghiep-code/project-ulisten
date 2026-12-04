@@ -714,6 +714,12 @@
     // kênh riêng tư cần token đăng nhập; mở thẳng link cuộc gọi có thể chạy trước khi supabase-js tự gắn token
     const id = C.id, { data: { session } } = await sb.auth.getSession(); if (id !== C.id) return;
     if (session) await sb.realtime.setAuth(session.access_token);
+    // Máy chủ TURN (Cloudflare, tài khoản tạm qua hàm turn-credentials) cho mạng chặn kết nối thẳng.
+    // Không lấy được thì dùng STUN như cũ: cuộc gọi không bao giờ tệ hơn khi chưa có TURN.
+    const stun = window.ICE_SERVERS || [{ urls: 'stun:stun.l.google.com:19302' }];
+    let ice = stun;
+    try { const { data, error } = await sb.functions.invoke('turn-credentials'); if (!error && data?.iceServers?.length) ice = data.iceServers.concat(stun); else if (error) console.warn('turn', error); } catch (e) { console.warn('turn', e); }
+    if (id !== C.id) return;
     const self = (session?.user.id || 'x') + ':' + Math.random().toString(36).slice(2, 8); // mỗi tab một mã
     const ch = sb.channel('call:' + o.bookingId, { config: { private: true, broadcast: { self: false } } }), peers = C.peers;
     const send = (event, payload = {}) => ch.send({ type: 'broadcast', event, payload: { ...payload, from: self, role: o.role, name: o.selfName } });
@@ -722,7 +728,7 @@
     const flush = async x => { for (const c of x.queued.splice(0)) await x.pc.addIceCandidate(c).catch(() => {}); };
     function newPc(pid, x) {
       if (x.pc) x.pc.close();
-      const pc = x.pc = new RTCPeerConnection({ iceServers: window.ICE_SERVERS || [{ urls: 'stun:stun.l.google.com:19302' }] });
+      const pc = x.pc = new RTCPeerConnection({ iceServers: ice });
       if (C.stream) C.stream.getTracks().forEach(t => pc.addTrack(t, C.stream)); else pc.addTransceiver('audio', { direction: 'recvonly' });
       pc.onicecandidate = e => { if (e.candidate) send('ice', { to: pid, c: e.candidate.toJSON() }); };
       pc.ontrack = e => {

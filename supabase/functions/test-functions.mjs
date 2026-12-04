@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import * as ai from './assistant/index.ts';
 import * as rm from './send-reminders/index.ts';
+import * as tc from './turn-credentials/index.ts';
 
 let n = 0; const ok = name => console.log(`✓ ${++n}. ${name}`);
 const req = (body, headers = {}) => new Request('https://x/functions/v1/f', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '1.2.3.' + Math.random(), ...headers }, body: JSON.stringify(body) });
@@ -107,5 +108,46 @@ const row = (over = {}, b = {}) => ({ booking_id: 'b1', email: 'may@vidu.com', c
   assert.ok(marks[0].body.confirmed_at && !marks[0].body.reminded_at);
   assert.ok(marks[1].body.reminded_at && marks[1].body.confirmed_at === 'x');
   ok('email: gửi xác nhận và nhắc đúng người, đánh dấu sau khi gửi được; gửi lỗi thì để lần chạy sau thử lại');
+}
+// ---------- tài khoản TURN ----------
+{
+  const env = envOf({ TURN_KEY_ID: 'kid', TURN_KEY_API_TOKEN: 'cf', SUPABASE_URL: 'https://db', SUPABASE_ANON_KEY: 'anon' });
+  const authed = (h = { Authorization: 'Bearer user-jwt' }) => new Request('https://x/functions/v1/turn-credentials', { method: 'POST', headers: h });
+  assert.equal((await tc.handler(authed(), envOf({}))).status, 503);
+  assert.equal((await tc.handler(authed({}), env, async () => resp(200, []))).status, 401);
+  assert.equal((await tc.handler(authed(), env, async () => resp(401, { message: 'JWT expired' }))).status, 401);
+  assert.equal((await tc.handler(authed(), env, async () => resp(200, []))).status, 403);
+  ok('TURN: chỉ cấp cho phiên hợp lệ có lịch hẹn quanh giờ hiện tại; chưa cấu hình thì báo not_configured');
+}
+{
+  const env = envOf({ TURN_KEY_ID: 'kid', TURN_KEY_API_TOKEN: 'cf', SUPABASE_URL: 'https://db', SUPABASE_ANON_KEY: 'anon' });
+  const calls = [];
+  const fake = async (url, init = {}) => {
+    calls.push({ url, init });
+    if (url.startsWith('https://db/rest/v1/bookings')) return resp(200, [{ id: 'b1' }]);
+    return resp(201, { iceServers: [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.cloudflare.com:53'] },
+      { urls: ['turn:turn.cloudflare.com:3478?transport=udp', 'turn:turn.cloudflare.com:53?transport=udp', 'turns:turn.cloudflare.com:443?transport=tcp'], username: 'u', credential: 'p' }] });
+  };
+  const NOW2 = Date.parse('2026-12-05T13:00:00Z');
+  const r = await tc.handler(new Request('https://x', { method: 'POST', headers: { Authorization: 'Bearer user-jwt' } }), env, fake, NOW2);
+  assert.equal(r.status, 200);
+  const { iceServers } = await r.json();
+  assert.deepEqual(iceServers[0].urls, ['stun:stun.cloudflare.com:3478']);
+  assert.deepEqual(iceServers[1], { urls: ['turn:turn.cloudflare.com:3478?transport=udp', 'turns:turn.cloudflare.com:443?transport=tcp'], username: 'u', credential: 'p' });
+  const [bq, cf] = calls;
+  assert.equal(bq.init.headers.Authorization, 'Bearer user-jwt'); assert.equal(bq.init.headers.apikey, 'anon'); // hỏi bằng chính phiên người gọi
+  assert.match(bq.url, /starts_at=gte\.2026-12-05T12%3A00%3A00\.000Z/); assert.match(bq.url, /starts_at=lte\.2026-12-05T13%3A15%3A00\.000Z/);
+  assert.equal(cf.url, 'https://rtc.live.cloudflare.com/v1/turn/keys/kid/credentials/generate-ice-servers');
+  assert.equal(cf.init.headers.Authorization, 'Bearer cf'); assert.equal(JSON.parse(cf.init.body).ttl, 14400);
+  ok('TURN: lấy tài khoản 4 giờ từ Cloudflare bằng khoá ở máy chủ; bỏ địa chỉ cổng 53 trình duyệt hay bị chặn');
+}
+{
+  const env = envOf({ TURN_KEY_ID: 'kid', TURN_KEY_API_TOKEN: 'cf', SUPABASE_URL: 'https://db', SUPABASE_ANON_KEY: 'anon' });
+  const withCf = cfResp => async url => url.startsWith('https://db') ? resp(200, [{ id: 'b1' }]) : cfResp();
+  const bad = await tc.handler(new Request('https://x', { method: 'POST', headers: { Authorization: 'Bearer t' } }), env, withCf(() => resp(403, { errors: [{ message: 'bad token' }] })));
+  assert.equal(bad.status, 502); assert.match((await bad.json()).detail, /bad token/);
+  assert.deepEqual(tc.iceList({ iceServers: { urls: 'turn:x:3478', username: 'a', credential: 'b' } }), [{ urls: ['turn:x:3478'], username: 'a', credential: 'b' }]); // dạng trả về cũ
+  assert.deepEqual(tc.iceList(null), []);
+  ok('TURN: Cloudflare lỗi thì báo lỗi kèm lý do (trang web dùng STUN như cũ); đọc được cả dạng trả về cũ');
 }
 console.log(`\nTất cả ${n} kiểm tra đều đạt.`);

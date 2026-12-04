@@ -81,6 +81,15 @@ Khi sinh viên để lại email, hàm `send-reminders` gửi một email xác n
 5. Chạy lại [`schema.sql`](schema.sql) (thêm cột ghi lúc đã gửi), rồi mở [`email-reminders.sql`](email-reminders.sql), **thay `ĐỔI-THÀNH-CRON-SECRET` bằng đúng chuỗi ở bước 3** và Run. Lệnh này bật `pg_cron`, `pg_net` và đặt lịch gọi hàm mỗi 5 phút.
 6. Kiểm tra: đặt một lịch hẹn có email của bạn; trong 5 phút sẽ có email xác nhận. Xem lần chạy gần nhất: `select status, return_message from cron.job_run_details order by start_time desc limit 5;` và tab **Logs** của hàm `send-reminders`.
 
+## 8. Gọi giữa hai mạng khác nhau (Cloudflare TURN)
+Chỉ có STUN thì hai máy phải nối thẳng với nhau; nhiều mạng 4G, Wi-Fi công ty, ký túc xá chặn việc này, khi đó hai bên vào được cuộc gọi nhưng không nghe thấy nhau. Máy chủ TURN chuyển tiếp âm thanh trong những trường hợp đó. Âm thanh vẫn mã hoá đầu cuối, máy chủ TURN không nghe được nội dung. Chưa cài bước này thì cuộc gọi vẫn chạy như trước (chỉ STUN).
+
+1. Đăng nhập https://dash.cloudflare.com → **Realtime** (có nơi ghi **Calls**) → **TURN Server** → **Create**, đặt tên ví dụ `ulisten`. Chép **Turn Token ID** và **API Token** (token chỉ hiện một lần).
+   Chi phí: 1.000 GB mỗi tháng miễn phí, sau đó 0,05 USD/GB; một cuộc gọi 20 phút qua TURN chỉ khoảng 10 MB.
+2. Supabase → **Edge Functions → Secrets**, thêm `TURN_KEY_ID` = Turn Token ID và `TURN_KEY_API_TOKEN` = API Token.
+3. **Deploy a new function → Via Editor**, tên `turn-credentials`, dán [`functions/turn-credentials/index.ts`](functions/turn-credentials/index.ts) → Deploy → **tắt "Enforce JWT verification"**. Hàm tự kiểm tra: chỉ cấp tài khoản TURN (hạn 4 giờ) cho người có lịch hẹn bắt đầu trong khoảng 60 phút trước tới 15 phút tới, hoặc giảng viên giám sát, admin.
+4. Thử: một máy dùng 4G, máy kia dùng Wi-Fi, gọi như bình thường. Nếu vẫn không nghe được, mở Logs của hàm `turn-credentials` và tab Console của trình duyệt (dòng `turn`) để xem lý do.
+
 ## Có gì trong cơ sở dữ liệu
 
 | Bảng | Dùng cho | Ai xem / sửa |
@@ -107,4 +116,4 @@ node test-schema.mjs
 
 Sửa `schema.sql` xong thì chạy lại để chắc không mở nhầm quyền.
 
-Hai Edge Function có bài kiểm tra riêng (giả lập Gemini, Resend, cơ sở dữ liệu): `node supabase/functions/test-functions.mjs`.
+Ba Edge Function có bài kiểm tra riêng (giả lập Gemini, Resend, Cloudflare, cơ sở dữ liệu): `node supabase/functions/test-functions.mjs`.
