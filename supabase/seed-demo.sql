@@ -3,7 +3,7 @@
 -- Chạy trong Supabase → SQL Editor, SAU schema.sql. Chạy lại an toàn (cũng dùng để gia hạn khung giờ).
 --
 -- Tạo 3 tài khoản mẫu không đăng nhập được (không có mật khẩu), mỗi người mở mọi khung giờ
--- 20:00–22:30 trong 30 tối tới (giờ Việt Nam):
+-- của giờ trực (bảng shift_hours, mặc định 20:00–22:30) trong 30 ngày tới (giờ Việt Nam):
 --   Hà My (Lào Cai, miền Bắc) · Minh Khoa (Huế, miền Trung) · Thảo Vy (TP. Hồ Chí Minh, miền Nam)
 -- Nhờ có người ở TP.HCM, khi chọn một tỉnh miền Nam chưa có người trực (ví dụ Cần Thơ), web gợi ý TP.HCM trước.
 -- Người mẫu không vào cuộc gọi được: đặt lịch với họ chỉ để thử luồng đặt lịch.
@@ -46,11 +46,11 @@ begin
     on conflict (id) do update set display_name = excluded.display_name, gender = excluded.gender, year = excluded.year,
       province = excluded.province, town = excluded.town, topics = excluded.topics, hobbies = excluded.hobbies,
       intro = excluded.intro, active = true;
-    -- mở 6 khung giờ mỗi tối (20:00, 20:30 … 22:30 giờ Việt Nam) trong 30 tối tới
+    -- mở mọi khung 30 phút của giờ trực (bảng shift_hours, mặc định 20:00 … 22:30 giờ Việt Nam) trong 30 ngày tới
     for d in 0..29 loop
-      for slot in 0..5 loop
+      for slot in select generate_series(open_min, close_min - 30, 30) from public.shift_hours loop
         insert into public.availability (listener_id, starts_at)
-        values (uid, (((now() at time zone 'Asia/Ho_Chi_Minh')::date + d) + time '20:00' + slot * interval '30 minutes') at time zone 'Asia/Ho_Chi_Minh')
+        values (uid, (((now() at time zone 'Asia/Ho_Chi_Minh')::date + d) + make_interval(mins => slot)) at time zone 'Asia/Ho_Chi_Minh')
         on conflict do nothing;
       end loop;
     end loop;

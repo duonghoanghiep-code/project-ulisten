@@ -32,9 +32,9 @@ window.VOICES = {
 /* Tỉnh đang thu âm (hiện ở mục "Một câu nói, nhiều tiếng quê") */
 window.VOICES_SOON = ['hanoi', 'nghean', 'hue', 'cantho'];
 
-/* Khung giờ mỗi tối */
+/* Ca trực mặc định (giờ Việt Nam, tính bằng phút từ 00:00). Bản có Supabase đọc giờ admin đặt trong bảng shift_hours. */
+window.HOURS = { open: 20 * 60, close: 23 * 60 };
 window.SLOTS = ['20:00', '20:30', '21:00', '21:30', '22:00', '22:30'];
-window.HOURS = { open: 20, close: 23 };
 
 /* Người lắng nghe – DỮ LIỆU MINH HOẠ cho bản demo.
    slots: f = còn trống, b = đã kín, - = không trực. Thứ tự theo SLOTS. */

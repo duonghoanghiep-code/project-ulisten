@@ -465,3 +465,19 @@ end $$;
 
 revoke execute on function public.decide_request(bigint, boolean, text), public.admin_users(), public.admin_set_role(uuid, text), public.admin_delete_user(uuid) from public, anon;
 grant execute on function public.decide_request(bigint, boolean, text), public.admin_users(), public.admin_set_role(uuid, text), public.admin_delete_user(uuid) to authenticated;
+-- Giờ trực (giờ Việt Nam): một dòng duy nhất, admin chỉnh trong trang Quản trị. Tính bằng phút từ 00:00, bước 30 phút.
+-- Trang web chia ca thành các khung 30 phút từ open_min tới close_min.
+create table if not exists public.shift_hours (
+  id        boolean primary key default true check (id),
+  open_min  int not null default 1200,
+  close_min int not null default 1380,
+  check (open_min >= 0 and close_min <= 1440 and open_min < close_min and open_min % 30 = 0 and close_min % 30 = 0)
+);
+insert into public.shift_hours default values on conflict do nothing;
+alter table public.shift_hours enable row level security;
+grant select on public.shift_hours to anon, authenticated;
+grant update (open_min, close_min) on public.shift_hours to authenticated;
+drop policy if exists shift_hours_read on public.shift_hours;
+create policy shift_hours_read on public.shift_hours for select to anon, authenticated using (true);
+drop policy if exists shift_hours_admin on public.shift_hours;
+create policy shift_hours_admin on public.shift_hours for update to authenticated using (public.is_admin()) with check (public.is_admin());
